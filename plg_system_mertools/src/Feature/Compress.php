@@ -231,9 +231,15 @@ final class Compress extends Feature
     private function afterUpload(int $since): void
     {
         ignore_user_abort(true);
+        // the editor's next requests (the folder read again, the next file) do not wait for the session this work would hold
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
         // what the uploader has written goes out first (read for the paths), then the response is closed where PHP can
         while (ob_get_level() > 0 && @ob_end_flush()) {
         }
+        // the uploader's answer is out: a fatal error of the work below (memory, time) must not be added to it, or Gridbox cannot read it
+        @ini_set('display_errors', '0');
         $finished = $this->plugin->finishResponse();
         @set_time_limit(120);
         $store = $this->store();

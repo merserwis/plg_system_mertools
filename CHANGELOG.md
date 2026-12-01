@@ -2,6 +2,12 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 1.20.3 — 2026-12-01
+
+### 🖼 Uploads with compression no longer stall <!-- fix -->
+
+With *Compress on upload* on, an upload in Gridbox's media manager could stay on "Uploading media… 0 / 1". The compression after an upload no longer keeps the editor's session busy, so the editor's next requests do not wait for it, and an error during that compression (too little memory or time for a large photo) is no longer added to the answer Gridbox reads.
+
 ## 1.20.2 — 2026-11-27
 
 ### 👁 Hidden fields out of sight in the product editor <!-- change -->

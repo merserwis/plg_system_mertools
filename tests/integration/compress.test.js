@@ -95,7 +95,8 @@ run(async ({ login }) => {
   }, { b64: uploadB64, token, dir: DIR });
   let gbx = '';
   try { gbx = (JSON.parse(gridbox).path || JSON.parse(gridbox).url || ''); } catch (e) { /* shown below */ }
-  check('Gridbox upload answered', /gridbox-upload/.test(gridbox), gridbox.slice(0, 300));
+  // Gridbox reads the answer as JSON: anything added to it (an error of the compression after it) stalls its upload at "0 / 1"
+  check('Gridbox upload answered with its JSON alone', /gridbox-upload/.test(gbx), gridbox.slice(-300));
   const media = await page.evaluate(async ({ b64, token }) => {
     const r = await fetch('index.php?option=com_media&task=api.files&format=json&path=local-images:/mt-cmp-test', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
