@@ -2,6 +2,14 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 1.21.0 — 2026-12-02
+
+### 🔤 Google Fonts served by the site itself <!-- addition -->
+
+The fonts chosen in Gridbox come from Google: every visitor's browser asked `fonts.googleapis.com` and `fonts.gstatic.com` for them before any consent, and so sent its IP address to Google. With the new setting **Google Fonts served by the site** (tab *Speed*, on by default) the site asks Google for the fonts once itself, keeps them in `media/mertools-fonts` and pages link that copy. Visitors no longer connect to Google for fonts, and the page needs no connections to two more servers. The fonts look the same, in the same weights, character sets and with *font-display: swap*.
+
+The first view of a page with a new set of fonts waits for the download (at most 10 seconds; usually a second or two). If the server cannot reach Google, the page keeps Google's link, so the fonts are never lost, and the download is tried again after an hour. A set of fonts is downloaded by one request at a time; a page shown with Google's link while the download is under way is not kept in the page cache, so the next view gets the copy. Fonts added by hand (an `@import` in a style, custom code, modules of other makers) and the Gridbox editor are not covered.
+
 ## 1.20.3 — 2026-12-01
 
 ### 🖼 Uploads with compression no longer stall <!-- fix -->

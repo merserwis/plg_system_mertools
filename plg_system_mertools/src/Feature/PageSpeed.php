@@ -25,6 +25,7 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 use Merserwis\Plugin\System\MerTools\Extension\MerTools;
+use Merserwis\Plugin\System\MerTools\Tool\GoogleFonts;
 use Merserwis\Plugin\System\MerTools\Tool\ImageFormats;
 use Merserwis\Plugin\System\MerTools\Tool\ImageOptimizer;
 use Merserwis\Plugin\System\MerTools\Tool\ImageSize;
@@ -881,7 +882,7 @@ final class PageSpeed extends Feature
                 }
                 $defaults = ['url_collapse_slashes' => 1, 'notfound_redirect' => 0, 'layout_clip_x' => 1, 'shop_option_links' => 1,
                     'cart_enabled' => 1, 'tel_enabled' => 1, 'dark_enabled' => 0, 'speed_show' => 1, 'speed_images' => 1, 'speed_mainphoto' => 1, 'speed_slideimg' => 1,
-                    'speed_video' => 1, 'speed_video_phone' => 'none', 'speed_video_cover' => 1, 'speed_youtube' => 1, 'speed_vimeo' => 1, 'speed_scripts' => 0, 'speed_cache' => 0, 'speed_cache_data' => 1,
+                    'speed_video' => 1, 'speed_video_phone' => 'none', 'speed_video_cover' => 1, 'speed_youtube' => 1, 'speed_vimeo' => 1, 'speed_fonts' => 1, 'speed_scripts' => 0, 'speed_cache' => 0, 'speed_cache_data' => 1,
                     'speed_icons' => 1, 'speed_webp' => 1, 'speed_avif' => 0, 'speed_jxl' => 0, 'speed_gif' => 1, 'speed_popups' => 1, 'layout_post_rows' => 1, 'tabs_accordion' => 1, 'db_indexes' => 1, 'layout_menu_fit' => 0];
                 $speed->save($m, MerTools::VERSION, Speed::enabledTools($this->plugin->params->toArray(), $defaults), time());
             } elseif ($action === 'speed_baseline') {
@@ -905,6 +906,21 @@ final class PageSpeed extends Feature
             $site  = Uri::getInstance()->toString(['scheme', 'host', 'port']);
             // the nonce of Joomla's Content Security Policy, when it uses them: on every script and style added here
             $nonce = (string) $app->get('csp_nonce', '');
+            if ((int) $p->get('speed_fonts', 1)) {
+                $fonts = new GoogleFonts(JPATH_ROOT, Uri::root(true), static function (string $url, string $agent, int $timeout): ?string {
+                    try {
+                        $r = HttpFactory::getHttp()->get($url, ['User-Agent' => $agent], $timeout);
+
+                        return $r->getStatusCode() === 200 ? (string) $r->getBody() : null;
+                    } catch (\Throwable) {
+                        return null;
+                    }
+                }, microtime(true) + 10.0);
+                $html  = $fonts->page($html);
+                if ($fonts->pending) {
+                    $this->pageToStore = null;
+                }
+            }
             if ((int) $p->get('speed_show', 1)) {
                 $html = Speedup::showAtOnce($html);
             }
