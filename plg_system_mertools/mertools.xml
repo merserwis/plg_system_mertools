@@ -6,7 +6,7 @@
     <creationDate>2026-10-28</creationDate>
     <copyright>Copyright (C) 2026 Merserwis. All rights reserved.</copyright>
     <license>GNU General Public License version 3</license>
-    <version>1.21.0</version>
+    <version>1.21.1</version>
     <description>PLG_SYSTEM_MERTOOLS_XML_DESCRIPTION</description>
     <namespace path="src">Merserwis\Plugin\System\MerTools</namespace>
     <files>
@@ -1119,6 +1119,8 @@
                 </field>
                 <field name="consent_days" type="number" default="365" min="1" max="395" step="1" filter="integer" showon="consent_enabled:1"
                     label="PLG_SYSTEM_MERTOOLS_CONSENT_DAYS_LABEL" description="PLG_SYSTEM_MERTOOLS_CONSENT_DAYS_DESC" />
+                <field name="consent_version" type="text" default="" filter="string" maxlength="20" pattern="[A-Za-z0-9._\-]{0,20}" showon="consent_enabled:1"
+                    label="PLG_SYSTEM_MERTOOLS_CONSENT_VERSION_LABEL" description="PLG_SYSTEM_MERTOOLS_CONSENT_VERSION_DESC" />
             </fieldset>
 
             <fieldset name="dark" label="PLG_SYSTEM_MERTOOLS_FIELDSET_DARK" page="config">

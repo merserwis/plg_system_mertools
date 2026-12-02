@@ -2,6 +2,14 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 1.21.1 — 2026-12-02
+
+### 🍪 Consent version: ask everybody again after a policy change <!-- addition -->
+
+A new field **Consent version** in the cookie consent tab. Changed the privacy policy or the cookies the site uses? Enter a new version there, such as the date of the policy (`2026-12`). Choices made before, under another version or without one, no longer count: every visitor sees the window again, and Google's tags stay denied until they choose. A choice made now is stored with the version. A choice carried over from TermsFeed's window is no longer taken once a version is set. Left empty, the window works as before.
+
+With *Delete cookies when consent is withdrawn* on (now named *Delete cookies of refused categories*), refusing now removes those cookies also on a visitor's first choice (after a version change, an expired consent, or cookies left from before the window), not only when an earlier consent is taken back.
+
 ## 1.21.0 — 2026-12-02
 
 ### 🔤 Google Fonts served by the site itself <!-- addition -->

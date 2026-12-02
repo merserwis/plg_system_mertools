@@ -3,6 +3,19 @@
     <changelog>
         <element>pkg_mertools</element>
         <type>package</type>
+        <version>1.21.1</version>
+        <addition>
+            <item>Consent version: ask everybody again after a policy change</item>
+            <item>1.21.0: Google Fonts served by the site itself</item>
+        </addition>
+        <note>
+            <item><![CDATA[<a href="https://github.com/merserwis/plg_system_mertools/releases/tag/v1.21.1" target="_blank" rel="noopener noreferrer">The full list of changes of 1.21.1 (GitHub)</a>]]></item>
+            <item><![CDATA[<a href="https://github.com/merserwis/plg_system_mertools/releases" target="_blank" rel="noopener noreferrer">All versions and their changes (GitHub releases)</a>]]></item>
+        </note>
+    </changelog>
+    <changelog>
+        <element>pkg_mertools</element>
+        <type>package</type>
         <version>1.21.0</version>
         <addition>
             <item>Google Fonts served by the site itself</item>

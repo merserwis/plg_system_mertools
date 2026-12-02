@@ -95,7 +95,7 @@
   }
 
   function keep() {
-    var v = 'f' + (+choice.functionality) + 't' + (+choice.tracking) + 'm' + (+choice.targeting) + '.' + Math.floor(Date.now() / 1000);
+    var v = 'f' + (+choice.functionality) + 't' + (+choice.tracking) + 'm' + (+choice.targeting) + '.' + Math.floor(Date.now() / 1000) + (cfg.version ? '.v' + cfg.version : '');
     d.cookie = cfg.cookie + '=' + v + ';path=/;max-age=' + (cfg.days * 86400) + ';SameSite=Lax' + (location.protocol === 'https:' ? ';Secure' : '');
     // TermsFeed's choice, once carried over or replaced, must not come back when this cookie expires
     expire(/^cookie_consent_(user_accepted|level|user_consent_token)$/);
@@ -121,10 +121,12 @@
     }
     announce();
     try { w.dispatchEvent(new CustomEvent('mertools:consent', { detail: choice })); } catch (e) { /* old browsers */ }
+    // the cookies of a level not allowed go also on a first choice: left from a choice no longer taken (another
+    // version of the consent, an expired one) or from before the window
+    if (cfg.clean) LEVELS.forEach(function (l) { if (!choice[l]) forget(l); });
     // a level taken back: what its scripts started cannot be stopped in this page
     var withdrawn = before && LEVELS.some(function (l) { return before[l] && !choice[l]; });
     if (withdrawn) {
-      if (cfg.clean) LEVELS.forEach(function (l) { if (!choice[l]) forget(l); });
       location.reload();
       return;
     }

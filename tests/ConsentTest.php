@@ -81,6 +81,23 @@ $check('head script held by nothing', Consent::hold($head, Consent::rules($p)) =
 $check('without Clarity no clarity stub', str_contains(Consent::headScript(new Registry(['consent_clarity' => 0])), 'clarity'), false);
 $check('without TermsFeed its cookie not read', str_contains(Consent::headScript(new Registry(['consent_termsfeed' => 0])), 'cookie_consent'), false);
 
+// the version of the consent (1.21.1): a choice of another version, or of none, no longer taken
+$stored = function (Registry $p, string $cookies): ?string {
+    preg_match('#m=k\.match\(/(.*?)/\);#', Consent::headScript($p), $r);
+    return preg_match('#' . str_replace('#', '\\#', $r[1]) . '#', $cookies, $m) ? $m[1] . $m[2] . $m[3] : null;
+};
+$v = new Registry(['consent_version' => '2026-12']);
+$check('version: kept as given', [Consent::version($v), Consent::jsConfig($v, ['title' => 'T', 'text' => 'X'])['version']], ['2026-12', '2026-12']);
+$check('version: anything else than letters, digits, . - _ (or over 20) -> none', [Consent::version(new Registry(['consent_version' => '1/"x'])),
+    Consent::version(new Registry(['consent_version' => str_repeat('1', 21)])), Consent::version($p)], ['', '', '']);
+$check('version set: a choice of that version taken', $stored($v, 'a=1; mertools_consent=f1t0m1.1763000000.v2026-12; b=2'), '101');
+$check('…a choice of no version (before) not taken', $stored($v, 'mertools_consent=f1t1m1.1763000000'), null);
+$check('…a choice of another version not taken', $stored($v, 'mertools_consent=f1t1m1.1763000000.v2026-1'), null);
+$check('…nor of a longer one', $stored($v, 'mertools_consent=f1t1m1.1763000000.v2026-123; x=1'), null);
+$check('…the dot of a version not any character', $stored(new Registry(['consent_version' => '1.2']), 'mertools_consent=f1t1m1.1.v1x2'), null);
+$check('…TermsFeed\'s choice not read', str_contains(Consent::headScript(new Registry(['consent_version' => '2', 'consent_termsfeed' => 1])), 'cookie_consent'), false);
+$check('no version: choices of any version taken, as before', [$stored($p, 'mertools_consent=f0t1m0.1763000000'), $stored($p, 'mertools_consent=f0t1m0.1763000000.v7')], ['010', '010']);
+
 // the button opening the settings again, YouTube without cookies (1.18.2)
 $check('reopen: above the mode toggle by default', Consent::jsConfig($p, ['title' => 'T', 'text' => 'X'])['reopen'], 'toggle');
 $check('reopen: in one button kept', Consent::jsConfig(new Registry(['consent_reopen' => 'merge']), ['title' => 'T', 'text' => 'X'])['reopen'], 'merge');

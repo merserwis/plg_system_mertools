@@ -78,6 +78,18 @@ final class Consent
     }
 
     /**
+     * The version of the consent ('' none): a choice stored with another version, or with none, is not
+     * taken any more (the window asks again), so a new privacy policy can ask everybody again. Letters,
+     * digits, dot, dash and underscore only: it goes into the cookie and into a pattern of the head script.
+     */
+    public static function version(Registry $params): string
+    {
+        $v = trim((string) $params->get('consent_version', ''));
+
+        return preg_match('/^[A-Za-z0-9._-]{1,20}$/', $v) ? $v : '';
+    }
+
+    /**
      * The first script of the head: Google's Consent Mode with everything but security denied, then
      * the visitor's stored choice (MerTools' cookie, or a choice made in TermsFeed's window before), so a
      * Google tag loaded later already knows it. Microsoft Clarity gets the same through its consent API.
@@ -85,10 +97,13 @@ final class Consent
     public static function headScript(Registry $params): string
     {
         $clarity = (int) $params->get('consent_clarity', 1);
-        $tf      = (int) $params->get('consent_termsfeed', 1);
+        $ver     = self::version($params);
+        // a choice made in TermsFeed's window has no version: with one set, it is not taken
+        $tf      = (int) $params->get('consent_termsfeed', 1) && $ver === '';
         $yt      = self::youtube($params);
 
-        return '(function(w,d){var c=null,k=d.cookie,m=k.match(/(?:^|; )' . self::COOKIE . '=f([01])t([01])m([01])/);'
+        return '(function(w,d){var c=null,k=d.cookie,m=k.match(/(?:^|; )' . self::COOKIE . '=f([01])t([01])m([01])'
+            . ($ver === '' ? '' : '\\.\\d+\\.v' . str_replace('.', '\\.', $ver) . '(?:;|$)') . '/);'
             . 'if(m){c={functionality:m[1]==="1",tracking:m[2]==="1",targeting:m[3]==="1"}}'
             . ($tf ? 'else if(/(?:^|; )cookie_consent_user_accepted=true/.test(k)){try{var o=JSON.parse(decodeURIComponent('
                 . '(k.match(/(?:^|; )cookie_consent_level=([^;]*)/)||[])[1]));c={functionality:!!o.functionality,tracking:!!o.tracking,targeting:!!o.targeting}}catch(e){}}' : '')
@@ -249,6 +264,7 @@ final class Consent
         return [
             'cookie'   => self::COOKIE,
             'days'     => self::days($params),
+            'version'  => self::version($params),
             'levels'   => self::levels($params),
             'pos'      => \in_array($pos, self::POSITIONS, true) ? $pos : 'center',
             'backdrop' => (bool) (int) $params->get('consent_backdrop', 1),
