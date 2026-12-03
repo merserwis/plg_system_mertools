@@ -2,6 +2,16 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 1.21.2 — 2026-12-03
+
+### 🎬 YouTube and Vimeo video backgrounds wait for consent <!-- addition -->
+
+A section, row or column (also a flipbox side or the page's own background) with a YouTube or Vimeo film as its background now starts the film only once the visitor has allowed functional cookies. YouTube's player writes to the browser's storage (localStorage, IndexedDB) as soon as it loads, also from youtube-nocookie.com. Until then the section shows the film's picture on the colour set in *Background colour instead of the video*, so white text on it stays readable. Choosing "Accept" starts the films at once on the same page. A background playing a video file of the site does not wait. Setting *YouTube and Vimeo video backgrounds after consent* in the cookie consent tab, on by default; it works when the window offers the functional category.
+
+### 🗺️ Google maps load on a click <!-- addition -->
+
+A Google map embedded in a frame (`google.com/maps/embed`, My Maps, `output=embed`) no longer connects to Google as the page loads: a button *Show the map* of the same size stands in its place, and a click opens the map there. Before, every visitor's IP address went to Google with the page. Setting *Google maps on a click* in the cookie consent tab, on by default. Gridbox's own Map element is not changed.
+
 ## 1.21.1 — 2026-12-02
 
 ### 🍪 Consent version: ask everybody again after a policy change <!-- addition -->

@@ -156,6 +156,70 @@ final class Consent
             '#(\s(?:data-)?src\s*=\s*["\']?)(?:https?:)?//(?:www\.)?youtube\.com/embed/#i', '$1' . self::YT_NOCOOKIE . '/embed/', $m[0]), $html);
     }
 
+    /**
+     * Do video backgrounds of YouTube and Vimeo wait for the consent to functional cookies? Only when the window
+     * offers that level: otherwise nobody could ever allow them.
+     */
+    public static function videoBackground(Registry $params): bool
+    {
+        return (bool) (int) $params->get('consent_video_bg', 1) && \in_array('functionality', self::levels($params), true);
+    }
+
+    /** Are Google's maps in frames loaded only on a click (Speedup::mapFacade)? */
+    public static function maps(Registry $params): bool
+    {
+        return (bool) (int) $params->get('consent_maps', 1);
+    }
+
+    /**
+     * A video background of YouTube or Vimeo (a section, row or column, a flipbox's side, the page's own) starts only
+     * once the visitor has allowed functional cookies: YouTube's player, also from youtube-nocookie.com, writes to the
+     * browser's storage (localStorage, IndexedDB) as soon as it loads. Each one is held where Gridbox makes its player,
+     * app.setVideo(id, film) (createVideo.js: every background goes through it, the API loader of YouTube and Vimeo
+     * too), so a background of a file of the site starts as before, also on the same page. Until then its section
+     * shows the film's picture (i.ytimg.com: YouTube's large one, else its small one; a Vimeo film only $color) on
+     * $color, so its white text stays readable — from the page's start, and on the element Gridbox puts the player in
+     * (a flipbox's column, the body). A choice made on the page starts the held ones at once (event mertools:consent).
+     * Put right after Gridbox's script, before Gridbox's module of video backgrounds sets app.setVideo.
+     */
+    public static function holdVideoBackground(string $html, string $color = '#1a1a1a', string $nonce = ''): string
+    {
+        if (str_contains($html, 'mtVideoConsent') || !preg_match(Speedup::GRIDBOX_JS, $html, $m, PREG_OFFSET_CAPTURE)) {
+            return $html;
+        }
+        $color = preg_match('/^#[0-9a-f]{3,8}$|^rgba?\([0-9.,\s%]+\)$/i', trim($color)) ? trim($color) : '';
+        $js    = '<script>(function(w,d){var a=w.app;if(!a||a.mtVideoConsent)return;a.mtVideoConsent=1;'
+            . 'var col=' . json_encode($color, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ',held=[],sv;'
+            . 'function ok(){var c=w.mertoolsConsent;return!!(c&&c.functionality)}'
+            . 'function ext(v){return!!v&&/^(youtube|vimeo)$/.test(v.type)}'
+            // the film of a background of YouTube or Vimeo (Gridbox keeps it in desktop.video or desktop.background.video)
+            . 'function film(dk){var b=dk&&dk.background,v;if(!b||b.type!=="video")return null;v=dk.video||b.video||{};return ext(v)?v:null}'
+            // [element, film]: where Gridbox puts each player (initAllVideoBackgrounds): the item, a flipbox side's column, the body
+            . 'function films(){var g=w.gridboxItems||{},seen={},out=[],v;[a.items,g.page,g.header,g.footer].forEach(function(s){if(!s)return;'
+            . 'Object.keys(s).forEach(function(id){var it=s[id],sd=it&&it.sides,e=d.getElementById(id);if(seen[id]||!it||!e)return;seen[id]=1;'
+            . 'if(v=film(it.desktop))out.push([e,v]);'
+            . 'if(sd)["frontside","backside"].forEach(function(k){var c;if((v=film(sd[k]&&sd[k].desktop))'
+            . '&&(c=e.querySelector(".ba-flipbox-"+k+" > .ba-grid-column-wrapper > .ba-grid-column")))out.push([c,v])})})});'
+            . 'if(a.theme&&(v=film(a.theme.desktop)))out.push([d.body,v]);return out}'
+            . 'function paint(e,v){var i;if(!e||e.mtHeld)return;e.mtHeld=1;if(col)e.style.backgroundColor=col;'
+            . 'if(v.type!=="youtube"||!/^[\w-]{6,20}$/.test(v.id||""))return;'
+            . 'function set(u){e.style.backgroundImage="url(\""+u+"\")";e.style.backgroundSize="cover";e.style.backgroundPosition="center"}'
+            // YouTube has no maxresdefault.jpg for every film: a 120 × 90 grey picture (or an error) → its hqdefault.jpg
+            . 'i=new Image();i.onload=i.onerror=function(){set(i.naturalWidth>120?i.src:"https://i.ytimg.com/vi/"+v.id+"/hqdefault.jpg")};'
+            . 'i.src="https://i.ytimg.com/vi/"+v.id+"/maxresdefault.jpg"}'
+            . 'function guard(f){if(typeof f!=="function"||f.mtHeld)return f;var g=function(id,v){'
+            . 'if(ext(v)&&!ok()){var p=d.getElementById(id),b=p&&p.closest(".ba-video-background");held.push([id,v]);if(b)paint(b.parentNode,v);return}'
+            . 'return f.apply(this,arguments)};g.mtHeld=1;return g}'
+            . 'sv=guard(a.setVideo);try{Object.defineProperty(a,"setVideo",{configurable:true,enumerable:true,get:function(){return sv},set:function(f){sv=guard(f)}})}catch(e){}'
+            . 'function early(){if(!ok())films().forEach(function(p){paint(p[0],p[1])})}'
+            . 'd.readyState==="loading"?d.addEventListener("DOMContentLoaded",early):early();'
+            . 'w.addEventListener("mertools:consent",function(){if(ok())held.splice(0).forEach(function(h){if(d.getElementById(h[0]))sv(h[0],h[1])})})'
+            . '})(window,document);</script>';
+        $end = $m[0][1] + \strlen($m[0][0]);
+
+        return substr_replace($html, Speedup::nonced($js, $nonce), $end, 0);
+    }
+
     /** The head script as the very first thing of <head>, before any tag of the page's own code. */
     public static function injectHead(string $html, string $code, string $nonce): string
     {

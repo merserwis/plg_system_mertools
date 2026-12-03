@@ -487,5 +487,28 @@ $check('cover: once', Speedup::videoCover($vc, 'N1'), $vc);
 $check('cover: also with Gridbox\'s compressed scripts (compress_js)', str_contains(Speedup::videoCover('<head></head><body><script src="/templates/gridbox/js/min/0123abcd.min.js?1"></script></body>'), 'id="mertools-vcover"'), true);
 $check('cover: not a Gridbox page', Speedup::videoCover('<head></head><body></body>'), '<head></head><body></body>');
 
+// Google maps in frames: a button until clicked (mapFacade)
+$map = '<iframe src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2442.57!2d20.99!3d52.2!4m2!3m1!1s0x0%3A0x1!5e0!3m2!1spl!2spl!4v1" width="600" height="450" style="border:0;" allowfullscreen="" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>';
+$f   = Speedup::mapFacade('<p>a</p>' . $map, 'Pokaż mapę', 'Mapa Google wczyta się po kliknięciu.', 'N1');
+$doc = preg_match('#\ssrcdoc="([^"]*)"#', $f, $d) ? html_entity_decode($d[1], ENT_QUOTES | ENT_HTML5, 'UTF-8') : '';
+$check('map: the frame keeps its address, size and attributes', str_starts_with($f, '<p>a</p>' . substr($map, 0, -strlen('></iframe>'))), true);
+$check('map: its document a link to the map in the frame itself', str_contains($doc, '<a href="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2442.57!2d20.99!3d52.2!4m2!3m1!1s0x0%3A0x1!5e0!3m2!1spl!2spl!4v1">'), true);
+$check('map: the button and the line', str_contains($doc, '<span><i></i>Pokaż mapę</span><small>Mapa Google wczyta się po kliknięciu.</small>'), true);
+$check('map: the style with the nonce, no script', str_contains($doc, '<style nonce="N1">') && !str_contains($doc, '<script'), true);
+$check('map: marked, titled, its own loading kept', str_contains($f, ' data-mt-map="1" title="Pokaż mapę">') && substr_count($f, 'loading=') === 1, true);
+$check('map: idempotent', Speedup::mapFacade($f, 'Pokaż mapę'), $f);
+$g2 = Speedup::mapFacade('<IFRAME SRC="//maps.google.pl/maps?q=Warszawa&amp;output=embed"></IFRAME>', 'Map');
+$check('map: an old maps?…&output=embed of any Google, made https', str_contains(html_entity_decode($g2), '<a href="https://maps.google.pl/maps?q=Warszawa&amp;output=embed">') && str_contains($g2, ' loading="lazy"'), true);
+$check('map: My Maps', str_contains(Speedup::mapFacade('<iframe src="https://www.google.com/maps/d/embed?mid=1abc&amp;ehbc=2E312F"></iframe>', 'Map'), 'data-mt-map'), true);
+$check('map: an Embed API address with a key', str_contains(Speedup::mapFacade('<iframe src="https://www.google.com/maps/embed/v1/place?key=K&amp;q=Warszawa"></iframe>', 'Map'), 'data-mt-map'), true);
+$same = ['<iframe src="https://www.google.com/maps/place/Warszawa"></iframe>', '<iframe src="https://www.google.com/maps?q=Warszawa"></iframe>',
+    '<iframe src="https://evil.example/maps/embed?pb=1"></iframe>', '<iframe src="https://www.google.com.evil.example/maps/embed?pb=1"></iframe>',
+    '<iframe sandbox src="https://www.google.com/maps/embed?pb=1"></iframe>', '<iframe srcdoc="x" src="https://www.google.com/maps/embed?pb=1"></iframe>',
+    '<a href="https://www.google.com/maps/embed?pb=1">map</a>'];
+$check('map: not a map to embed, another site, sandbox, srcdoc, a link: as they are', array_map(fn ($h) => Speedup::mapFacade($h, 'Map'), $same), $same);
+$code = '<script>var x = "<iframe src=\'https://www.google.com/maps/embed?pb=1\'></iframe>";</script><style>/* <iframe src="https://www.google.com/maps/embed?pb=1"> */</style><textarea><iframe src="https://www.google.com/maps/embed?pb=1"></iframe></textarea>';
+$check('map: a frame in a script, style or textarea as it is (a quote of srcdoc would break the script)', Speedup::mapFacade($code . $map, 'Map'), $code . Speedup::mapFacade($map, 'Map'));
+$check('map: a quote or tag in the label escaped', str_contains(html_entity_decode(Speedup::mapFacade($map, '"<b>"')), '<span><i></i>&quot;&lt;b&gt;&quot;</span></a>'), true);
+
 echo $fail === 0 ? "\nALL PASS\n" : "\n$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);

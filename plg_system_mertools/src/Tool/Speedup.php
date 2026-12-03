@@ -727,6 +727,12 @@ final class Speedup
             || !(($youtube && stripos($html, '/embed/') !== false) || ($vimeo && stripos($html, 'player.vimeo.com/video/') !== false))) {
             return $html;
         }
+        return self::outsideCode($html, fn (string $part) => self::facadeFrames($part, $label, $nonce, $youtube, $vimeo));
+    }
+
+    /** $fn on the page outside <script>, <style> and <textarea>: a frame written in a script's string stays as it is */
+    private static function outsideCode(string $html, callable $fn): string
+    {
         $parts = preg_split('#(<(script|style|textarea)\b[^>]*>.*?</\2\s*>)#is', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
         if (!\is_array($parts)) {
             return $html;
@@ -735,7 +741,7 @@ final class Speedup
         // [text, a whole script/style/textarea, its tag name, text, …]
         for ($i = 0, $n = \count($parts); $i < $n; $i++) {
             if ($i % 3 === 0) {
-                $out .= self::facadeFrames($parts[$i], $label, $nonce, $youtube, $vimeo);
+                $out .= $fn($parts[$i]);
             } elseif ($i % 3 === 1) {
                 $out .= $parts[$i];
             }
@@ -867,6 +873,72 @@ final class Speedup
         . 'd.readyState==="loading"?d.addEventListener("DOMContentLoaded",thumbs):thumbs();'
         . 'hook();d.addEventListener("DOMContentLoaded",hook);w.addEventListener("load",hook);d.addEventListener("click",hook,true)})(window,document);';
 
+    // ---------------------------------------------------------------- Google Maps
+
+    /** the look of a map before it is asked for: a light square grid and a button, in the frame's own document */
+    private const MAP_CSS = '*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%;overflow:hidden}'
+        . 'a{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;'
+        . 'text-align:center;text-decoration:none;color:#3c4043;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;cursor:pointer;'
+        . 'background:linear-gradient(rgba(255,255,255,.6) 2px,transparent 2px) 0 0/44px 44px,'
+        . 'linear-gradient(90deg,rgba(255,255,255,.6) 2px,transparent 2px) 0 0/44px 44px,#e8eaed}'
+        . 'span{display:inline-flex;align-items:center;gap:9px;padding:10px 18px;border-radius:24px;background:#fff;color:#1a73e8;'
+        . 'font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:background .2s}'
+        . 'i{width:14px;height:14px;border-radius:50% 50% 50% 0;background:#ea4335;transform:rotate(-45deg)}'
+        . 'small{font-size:12px;color:#5f6368;max-width:32em}'
+        . 'a:hover span,a:focus-visible span{background:#f1f3f4}a:focus-visible{outline:3px solid #1a73e8;outline-offset:-3px}';
+
+    /**
+     * A Google map in a frame (google.com/maps/embed, or maps?…&output=embed) connects to Google only when the visitor
+     * asks for it: until then the frame shows a button ($label) and a line ($note) in its own document (srcdoc), a
+     * click opens the map in that same frame. Otherwise the frame sends Google the visitor's address (IP) as the page
+     * loads, before any consent. The frame's size, its own attributes and its address stay; frames with srcdoc or a
+     * sandbox, and frames written in a script, style or textarea, are left alone. Gridbox's Map element (Google's script with a key) is not a frame and is not changed.
+     */
+    public static function mapFacade(string $html, string $label, string $note = '', string $nonce = ''): string
+    {
+        if (stripos($html, '<iframe') === false || stripos($html, '/maps') === false) {
+            return $html;
+        }
+
+        return self::outsideCode($html, fn (string $part) => (string) preg_replace_callback('#<iframe\b(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>#i', function (array $m) use ($label, $note, $nonce): string {
+            $tag   = $m[0];
+            $attrs = self::attributes($tag);
+            if (isset($attrs['srcdoc']) || isset($attrs['sandbox']) || !isset($attrs['src'])) {
+                return $tag;
+            }
+            $map = self::mapUrl(html_entity_decode($attrs['src'], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            if ($map === null) {
+                return $tag;
+            }
+            $doc = '<!DOCTYPE html><meta charset="utf-8">' . self::nonced('<style>' . self::MAP_CSS . '</style>', $nonce)
+                . '<a href="' . self::h($map) . '"><span><i></i>' . self::h($label) . '</span>'
+                . (trim($note) === '' ? '' : '<small>' . self::h($note) . '</small>') . '</a>';
+            $add = ' srcdoc="' . self::h($doc) . '" data-mt-map="1"';
+            if (!isset($attrs['loading'])) {
+                $add .= ' loading="lazy"';
+            }
+            if (!isset($attrs['title']) || trim($attrs['title']) === '') {
+                $add .= ' title="' . self::h($label) . '"';
+            }
+
+            return (string) preg_replace('#\s*/?>$#', $add . '>', $tag, 1);
+        }, $part));
+    }
+
+    /** the https address of a Google map made to be embedded, or null */
+    private static function mapUrl(string $src): ?string
+    {
+        if (!preg_match('#^\s*(?:https?:)?//((?:www\.|maps\.)?google\.(?:com|[a-z]{2}|com?\.[a-z]{2}))(/maps(?:/d)?(?:/embed(?:/v1/[a-z]+)?)?)\?([^\s\#]*)\s*$#i', $src, $u)) {
+            return null;
+        }
+        // only what Google gives to embed: /maps/embed…, My Maps' /maps/d/embed, or /maps?…&output=embed
+        if (stripos($u[2], '/embed') === false && !preg_match('#(?:^|&)output=embed(?:&|$)#i', $u[3])) {
+            return null;
+        }
+
+        return 'https://' . strtolower($u[1]) . $u[2] . '?' . $u[3];
+    }
+
     /** the attributes of a tag: lower-case name => value as written (entities not decoded); a bare one => '' */
     private static function attributes(string $tag): array
     {
@@ -978,7 +1050,7 @@ final class Speedup
 
     /** a type attribute of a tag: "…", '…' or bare */
     /** Gridbox's script: gridbox.js, or with Gridbox's compress_js the one file of templates/gridbox/js/min/ that holds it */
-    private const GRIDBOX_JS = '#<script\b[^>]*\bsrc="[^"]*templates/gridbox/js/(?:gridbox\.js|min/[0-9a-f]+\.min\.js)[^"]*"[^>]*>\s*</script>#i';
+    public const GRIDBOX_JS = '#<script\b[^>]*\bsrc="[^"]*templates/gridbox/js/(?:gridbox\.js|min/[0-9a-f]+\.min\.js)[^"]*"[^>]*>\s*</script>#i';
 
     private const TYPE_ATTR = '#\stype\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=<>`]+))#i';
 

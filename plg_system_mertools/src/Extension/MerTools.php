@@ -88,6 +88,7 @@ use Merserwis\Plugin\System\MerTools\Tool\PriceRequest;
 use Merserwis\Plugin\System\MerTools\Tool\ProductLinks;
 use Merserwis\Plugin\System\MerTools\Tool\ProductSchema;
 use Merserwis\Plugin\System\MerTools\Tool\SiteSchema as SiteSchemaTool;
+use Merserwis\Plugin\System\MerTools\Tool\Speedup;
 use Merserwis\Plugin\System\MerTools\Tool\StaleCode;
 use Merserwis\Plugin\System\MerTools\Tool\StoreCurrency;
 use Merserwis\Plugin\System\MerTools\Tool\Tabs;
@@ -95,7 +96,7 @@ use Merserwis\Plugin\System\MerTools\Tool\UrlNormalizer;
 
 final class MerTools extends CMSPlugin implements SubscriberInterface
 {
-    public const VERSION = '1.21.1';
+    public const VERSION = '1.21.2';
 
     /** the language file (60 KB) is loaded only where texts are needed, not on every page view */
     protected $autoloadLanguage = false;
@@ -388,6 +389,9 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
             // before the speed-up, which would otherwise delay a held tracker as a plain script
             $new = $this->consentPage($new);
             $new = Consent::injectHead($new, Consent::headScript($this->params), (string) $app->get('csp_nonce', ''));
+            if (Consent::videoBackground($this->params)) {
+                $new = Consent::holdVideoBackground($new, (string) $this->params->get('speed_video_phone_color', '#1a1a1a'), (string) $app->get('csp_nonce', ''));
+            }
         }
         $new = $this->pages()->listPage($new);
         // after the page of the list is judged: a page with every card taken out would look empty
@@ -457,7 +461,7 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
         }
     }
 
-    /** TermsFeed taken out, YouTube's frames from its address without cookies, the trackers held (all safe to run twice on a page). */
+    /** TermsFeed taken out, YouTube's frames from its address without cookies, maps on a click, the trackers held (all safe to run twice on a page). */
     private function consentPage(string $html): string
     {
         if ((int) $this->params->get('consent_termsfeed', 1)) {
@@ -466,6 +470,12 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
 
         if (Consent::youtube($this->params)) {
             $html = Consent::noCookieYoutube($html);
+        }
+
+        if (Consent::maps($this->params) && stripos($html, '/maps') !== false) {
+            $this->loadLanguage();
+            $html = Speedup::mapFacade($html, $this->translate('PLG_SYSTEM_MERTOOLS_CONSENT_MAPS_SHOW') ?: 'Show the map',
+                $this->translate('PLG_SYSTEM_MERTOOLS_CONSENT_MAPS_NOTE'), (string) $this->getApplication()->get('csp_nonce', ''));
         }
 
         return Consent::hold($html, Consent::rules($this->params));

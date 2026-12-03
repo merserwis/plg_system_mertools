@@ -121,5 +121,21 @@ $check('youtube: a ">" in a quoted value does not end the tag', Consent::noCooki
 $check('youtube: twice the same', Consent::noCookieYoutube(Consent::noCookieYoutube($yt)), Consent::noCookieYoutube($yt));
 $check('youtube: a page without YouTube untouched', Consent::noCookieYoutube('<p>x</p>'), '<p>x</p>');
 
+// video backgrounds of YouTube and Vimeo after the consent to functional cookies (consent_video_bg)
+$check('video background: on by default', Consent::videoBackground($p), true);
+$check('video background: off when set', Consent::videoBackground(new Registry(['consent_video_bg' => '0'])), false);
+$check('video background: not held when the window has no functional level', Consent::videoBackground(new Registry(['consent_levels' => ['tracking']])), false);
+$check('maps: on by default, off when set', [Consent::maps($p), Consent::maps(new Registry(['consent_maps' => '0']))], [true, false]);
+$g  = '<script src="/templates/gridbox/js/gridbox.js?2.20.5"></script><p>x</p>';
+$vb = Consent::holdVideoBackground($g, '#000', 'N1');
+$check('video background: the wrap right after Gridbox\'s script, with the nonce',
+    str_starts_with($vb, '<script src="/templates/gridbox/js/gridbox.js?2.20.5"></script><script nonce="N1">(function(w,d){var a=w.app;'), true);
+$check('video background: waits for functionality, starts on mertools:consent', str_contains($vb, 'c&&c.functionality') && str_contains($vb, '"mertools:consent"'), true);
+$check('video background: twice the same', Consent::holdVideoBackground($vb, '#000', 'N1'), $vb);
+$check('video background: no Gridbox script, nothing', Consent::holdVideoBackground('<p>x</p>'), '<p>x</p>');
+$check('video background: also after Gridbox\'s compressed scripts', str_contains(Consent::holdVideoBackground('<script src="/templates/gridbox/js/min/0d3b2c1a9f8e7d6c.min.js?2.20.5"></script>'), 'mtVideoConsent'), true);
+$check('video background: a bad colour dropped', str_contains(Consent::holdVideoBackground($g, 'red;}</script>'), 'col="",'), true);
+$check('video background: a colour kept', str_contains(Consent::holdVideoBackground($g, '#1a1a1a'), 'col="#1a1a1a",'), true);
+
 echo $fail ? "$fail FAILED\n" : "ALL PASS\n";
 exit($fail ? 1 : 0);
