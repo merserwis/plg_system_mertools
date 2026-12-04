@@ -171,17 +171,24 @@ chmod($root . '/images/logo.png', 0640);
 $e = $store->process($gd, 'images/logo.png');
 $check('process: replaced', [$e['status'], ImageCompressor::marked($root . '/images/logo.png'), $e['after'] === filesize($root . '/images/logo.png')], ['ok', true, true]);
 // the copies: under a random key (a server that does not read .htaccess, nginx, must not serve them at a known address)
-$copyOf = function (string $rel) use ($root): string {
-    $raw = (string) @file_get_contents($root . '/' . CompressStore::DIR . '/key.php');
-    $key = (string) (json_decode(substr($raw, strpos($raw, "\n") + 1), true)['key'] ?? '');
+// the key is the name of the file of the notes (<key>.json)
+$keyOf  = function () use ($root): string {
+    foreach (glob($root . '/' . CompressStore::DIR . '/*.json') ?: [] as $f) {
+        if (preg_match('#/([0-9a-f]{32})\.json$#', $f, $m)) {
+            return $m[1];
+        }
+    }
 
-    return $root . '/' . CompressStore::DIR . '/' . $key . '/' . $rel;
+    return '';
 };
+$copyOf = fn (string $rel): string => $root . '/' . CompressStore::DIR . '/' . $keyOf() . '/' . $rel;
 $check('process: original kept as a copy', file_get_contents($copyOf('images/logo.png')) === $origLogo, true);
 $check('process: the copy not at a known address', [is_file($root . '/' . CompressStore::DIR . '/images/logo.png'), (bool) preg_match('#/[0-9a-f]{32}/images/logo\.png$#', $copyOf('images/logo.png'))], [false, true]);
 $check('process: file mode kept', fileperms($root . '/images/logo.png') & 0777, 0640);
 $check('process: no temporary file left', glob($root . '/images/.mt-*') ?: [], []);
 $check('copies folder guarded', is_file($root . '/' . CompressStore::DIR . '/.htaccess'), true);
+// no PHP file in media (security scanners flag them): the notes are JSON under the key
+$check('notes: no PHP file in the folder, the notes named by the key', [glob($root . '/' . CompressStore::DIR . '/*.php') ?: [], is_file($root . '/' . CompressStore::DIR . '/' . $keyOf() . '.json')], [[], true]);
 $check('process again: marked', $store->process($gd, 'images/logo.png')['reason'], 'marked');
 
 $e = $store->process($gd, 'images/noise.png');
@@ -303,11 +310,11 @@ $all = $store->restoreAll(10);
 $check('restore all', array_diff_key($all, ['entries' => 1]), ['restored' => 2, 'changed' => 0, 'failed' => 0, 'left' => 0]);
 $check('…each picture in the entries', array_column($all['entries'], 'result', 'rel'), ['images/sub/new.jpg' => 'ok', 'images/photo.jpg' => 'ok']);
 
-// the notes cannot be written (a full disk: here state.php is a folder): the picture gets its original back at once
+// the notes cannot be written (a full disk: here the file of the notes is a folder): the picture gets its original back at once
 $fresh = $root . '/images/sub/fresh.jpg';
 file_put_contents($fresh, $jpeg);
 $freshMd5 = md5_file($fresh);
-$state = $root . '/' . CompressStore::DIR . '/state.php';
+$state = $root . '/' . CompressStore::DIR . '/' . $keyOf() . '.json';
 $saved = (string) file_get_contents($state);
 unlink($state);
 mkdir($state);
@@ -411,6 +418,42 @@ $s5->noteScan($now + 890, $now + 910);
 $done = $s5->work($gd, 10, true, ['other' => [300, 300]], false);
 $check('a look keeps the place noted: the blog (no frame) picture untouched', [array_column($done, 'rel'), array_slice(getimagesize($root . '/images/rsz/post.jpg'), 0, 2)], [[], [1200, 800]]);
 
+// the notes of a version before 1.21.3 (PHP files in media: flagged by security scanners) moved to JSON
+// (a site root with [ ] in its path: glob would read it as a pattern)
+$old  = sys_get_temp_dir() . '/mtcmp-old[site]-' . getmypid();
+$od   = $old . '/' . CompressStore::DIR;
+$k    = str_repeat('ab', 16);
+$g    = "<?php exit; ?>\n";
+@mkdir($od . '/' . $k . '/images', 0777, true);
+@mkdir($old . '/images', 0777, true);
+file_put_contents($od . '/' . $k . '/images/a.jpg', $jpeg);
+file_put_contents($od . '/key.php', $g . json_encode(['key' => $k]));
+file_put_contents($od . '/state.php', $g . json_encode(['backups' => ['images/a.jpg' => ['t' => $now, 'b' => 10, 'a' => 5, 'h' => '']], 'total' => ['n' => 1, 'b' => 10, 'a' => 5]]));
+file_put_contents($od . '/job.php', $g . json_encode(['list' => ['images/a.jpg', 'images/b.jpg'], 'pos' => 1, 't' => $now, 'sum' => []]));
+$so = new CompressStore($old, 'images', [], $now);
+$check('old notes read before the move', [$so->stats()['backups'], $so->jobStatus()['pos'] ?? null], [1, 1]);
+$so->migrate();
+$check('old notes moved: no PHP file left, the notes named by the same key', [array_values(preg_grep('/\.php$/', scandir($od))), is_file($od . "/$k.json"), is_file($od . "/$k-job.json")],
+    [[], true, true]);
+// the next request (a new PHP process: no key remembered) finds the key by the name of the notes
+$next = function (string $root, string $code) use ($now): array {
+    $php = "define('_JEXEC', 1); foreach (['ImageSize', 'ImageCompressor', 'CompressStore'] as \$c) { require " . var_export(dirname(__DIR__) . '/plg_system_mertools/src/Tool/', true) . " . \$c . '.php'; }"
+        . ' $s = new Merserwis\\Plugin\\System\\MerTools\\Tool\\CompressStore(' . var_export($root, true) . ", 'images', [], $now); echo json_encode($code);";
+    exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($php) . ' 2>&1', $out);
+
+    return (array) json_decode(implode("\n", $out), true) + ['out' => implode("\n", $out)];
+};
+$r = $next($old, "[\$s->stats()['compressed'], \$s->jobStatus()['total'] ?? null, \$s->restore('images/a.jpg')]");
+$check('…the next request: the notes, the run, the copy under the old key brought back', [array_slice($r, 0, 3), md5_file($old . '/images/a.jpg') === md5($jpeg)], [[1, 2, 'ok'], true]);
+// a state.php whose key.php was lost: its notes go to the file of a new key
+$old2 = $old . '-2';
+@mkdir($old2 . '/' . CompressStore::DIR, 0777, true);
+file_put_contents($old2 . '/' . CompressStore::DIR . '/state.php', $g . json_encode(['total' => ['n' => 7, 'b' => 70, 'a' => 35]]));
+$s6 = new CompressStore($old2, 'images', [], $now);
+$s6->migrate();
+$check('old notes without a key: kept under a new key', [array_values(preg_grep('/\.php$/', scandir($old2 . '/' . CompressStore::DIR))),
+    $next($old2, "\$s->stats()['compressed']")[0] ?? null, count(preg_grep('/^[0-9a-f]{32}\.json$/', scandir($old2 . '/' . CompressStore::DIR)))], [[], 7, 1]);
+
 // cleanup
 $rm = function (string $dir) use (&$rm) {
     foreach (scandir($dir) ?: [] as $n) {
@@ -422,6 +465,8 @@ $rm = function (string $dir) use (&$rm) {
     rmdir($dir);
 };
 $rm($root);
+$rm($old);
+$rm($old2);
 
 echo $fail ? "\n$fail FAILED\n" : "\nALL OK\n";
 exit($fail ? 1 : 0);

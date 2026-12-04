@@ -28,7 +28,7 @@ const PLUGIN = "element = 'mertools' AND folder = 'system' AND type = 'plugin'";
 const params = sql(`SELECT params FROM #__extensions WHERE ${PLUGIN}`)[0][0];
 const hadCopies = exists('media/mertools-originals');
 const setParams = (pairs) => sql(`UPDATE #__extensions SET params = JSON_SET(params, ${Object.entries(pairs).map(([k, v]) => `'$.${k}', '${v}'`).join(', ')}) WHERE ${PLUGIN}`);
-const state = () => JSON.parse(php(`$r = @file_get_contents('${WWW}media/mertools-originals/state.php'); echo $r ? substr($r, strpos($r, "\n") + 1) : '{}';`) || '{}');
+const state = () => JSON.parse(php(`$f = preg_grep('#/[0-9a-f]{32}\\.json$#', glob('${WWW}media/mertools-originals/*.json') ?: []); echo $f ? file_get_contents(reset($f)) : '{}';`) || '{}');
 
 // a product with two badges of its own (no sale badge), in stock, with variations (the first is taken), and a category it is listed in
 const PRODUCT = Number(sql(`SELECT bm.product_id FROM #__gridbox_store_badges_map bm JOIN #__gridbox_pages p ON p.id = bm.product_id

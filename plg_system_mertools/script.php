@@ -259,6 +259,18 @@ class PlgSystemMertoolsInstallerScript extends InstallerScript
                 @unlink(self::cacheBase() . '/mertools_sitemap/excluded.json');
             } catch (\Throwable $e) {
             }
+            // 1.21.3: the notes of the compression were PHP files in media/mertools-originals (state.php, key.php,
+            // job.php), which security scanners flag (Admin Tools: PHP files in media): JSON named by the key now
+            try {
+                if (is_dir(JPATH_ROOT . '/media/mertools-originals')) {
+                    if (!class_exists(\Merserwis\Plugin\System\MerTools\Tool\CompressStore::class) && is_file(__DIR__ . '/src/Tool/CompressStore.php')) {
+                        require_once __DIR__ . '/src/Tool/CompressStore.php';
+                    }
+                    (new \Merserwis\Plugin\System\MerTools\Tool\CompressStore(JPATH_ROOT))->migrate();
+                }
+            } catch (\Throwable $e) {
+                // moved by the next writing of the notes
+            }
         }
         // the tables of the cart clean-up (also created when first needed)
         if ($type === 'install' || $type === 'update' || $type === 'discover_install') {

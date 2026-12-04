@@ -29,8 +29,9 @@
  *    The place of an upload (shop, blog, other: Images → Size on upload) is noted with each picture,
  *    and a picture larger than the frame of its place is made smaller (also with compression off).
  *
- * The list of copies and the notes are in state.php of that folder (JSON after a line that stops PHP,
- * so the web server never shows it), the list of a run in job.php.
+ * The list of copies and the notes are in <key>.json of that folder, the list of a run in <key>-job.json:
+ * no address anyone could guess, like the copies. (Before 1.21.3 they were state.php, key.php and
+ * job.php behind a line that stops PHP: security scanners flag PHP files in media; migrate() moves them.)
  */
 
 namespace Merserwis\Plugin\System\MerTools\Tool;
@@ -42,7 +43,7 @@ final class CompressStore
     /** the folder of the copies of the originals and of the notes, under the site root */
     public const DIR = 'media/mertools-originals';
 
-    /** the line before the JSON of the notes */
+    /** the line before the JSON of the notes in their PHP files before 1.21.3 */
     private const GUARD = "<?php exit; ?>\n";
 
     /** uploaded pictures waiting at most */
@@ -620,7 +621,7 @@ final class CompressStore
         $lock = $this->lock('job', true);
         try {
             $list = $this->candidates();
-            $this->writeFile($this->dir . '/job.php', ['list' => $list, 'pos' => 0, 't' => $this->now(),
+            $this->writeNotes('job', ['list' => $list, 'pos' => 0, 't' => $this->now(),
                 'sum' => ['ok' => 0, 'skip' => 0, 'fail' => 0, 'before' => 0, 'after' => 0]]);
         } finally {
             if ($lock) {
@@ -634,7 +635,7 @@ final class CompressStore
     /** The run as it stands: [pos, total, t, sum] or null when there is none. */
     public function jobStatus(): ?array
     {
-        $job = $this->readFile($this->dir . '/job.php');
+        $job = $this->readNotes('job');
         if (!isset($job['list']) || !\is_array($job['list'])) {
             return null;
         }
@@ -646,7 +647,7 @@ final class CompressStore
     public function jobCancel(): void
     {
         $lock = $this->lock('job', true);
-        @unlink($this->dir . '/job.php');
+        $this->dropNotes('job');
         if ($lock) {
             $this->unlock($lock);
         }
@@ -664,7 +665,7 @@ final class CompressStore
             return ['busy' => true, 'entries' => [], 'pos' => 0, 'total' => 0, 'sum' => [], 'done' => false];
         }
         try {
-            $job = $this->readFile($this->dir . '/job.php');
+            $job = $this->readNotes('job');
             if (!isset($job['list']) || !\is_array($job['list'])) {
                 return ['entries' => [], 'pos' => 0, 'total' => 0, 'sum' => [], 'done' => true];
             }
@@ -689,15 +690,15 @@ final class CompressStore
                 $entries[] = $e;
                 // the place in the run kept now and then: a request cut short goes on near where it was
                 if (microtime(true) - $saved > 3) {
-                    $this->writeFile($this->dir . '/job.php', ['pos' => $pos, 'sum' => $sum] + $job);
+                    $this->writeNotes('job', ['pos' => $pos, 'sum' => $sum] + $job);
                     $saved = microtime(true);
                 }
             }
             $done = $pos >= $total;
             if ($done) {
-                @unlink($this->dir . '/job.php');
+                $this->dropNotes('job');
             } else {
-                $this->writeFile($this->dir . '/job.php', ['pos' => $pos, 'sum' => $sum] + $job);
+                $this->writeNotes('job', ['pos' => $pos, 'sum' => $sum] + $job);
             }
 
             return ['entries' => $entries, 'pos' => $pos, 'total' => $total, 'sum' => $sum, 'done' => $done];
@@ -711,7 +712,7 @@ final class CompressStore
     /** @return array{backups:array, skipped:array, pending:array, total:array, scan:array} */
     public function state(): array
     {
-        $s = $this->readFile($this->dir . '/state.php');
+        $s = $this->readNotes('state');
         foreach (['backups', 'skipped', 'pending', 'total', 'scan'] as $key) {
             $s[$key] = isset($s[$key]) && \is_array($s[$key]) ? $s[$key] : [];
         }
@@ -736,7 +737,7 @@ final class CompressStore
         try {
             $state = $this->state();
             $change($state);
-            if (!$this->writeFile($this->dir . '/state.php', $state)) {
+            if (!$this->writeNotes('state', $state)) {
                 return false;
             }
             $copy = $state;
@@ -763,7 +764,7 @@ final class CompressStore
     {
         $json = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $tmp  = $file . '.' . getmypid() . '.tmp';
-        if ($json !== false && $this->prepareDir(\dirname($file)) && @file_put_contents($tmp, self::GUARD . $json) !== false && @rename($tmp, $file)) {
+        if ($json !== false && $this->prepareDir(\dirname($file)) && @file_put_contents($tmp, $json) !== false && @rename($tmp, $file)) {
             return true;
         }
         @unlink($tmp);
@@ -827,26 +828,107 @@ final class CompressStore
         if (isset($keys[$this->dir])) {
             return $keys[$this->dir];
         }
-        $key = (string) ($this->readFile($this->dir . '/key.php')['key'] ?? '');
-        if (!preg_match('/^[0-9a-f]{32}$/', $key)) {
-            if (!$create) {
-                return '';
-            }
-            $key = bin2hex(random_bytes(16));
-            if (!$this->writeFile($this->dir . '/key.php', ['key' => $key])) {
-                return '';
+        $key = $this->foundKey();
+        if ($key === '' && $create && ($lock = $this->lock('key', true))) {
+            try {
+                // made under its own lock (also by the run, outside the lock of the notes): never two keys
+                $key = $this->foundKey();
+                if ($key === '') {
+                    $key = bin2hex(random_bytes(16));
+                    // the file of the notes keeps the key (with the notes of an older version whose key was lost)
+                    if (!$this->writeFile($this->dir . '/' . $key . '.json', $this->readFile($this->dir . '/state.php'))) {
+                        $key = '';
+                    }
+                }
+            } finally {
+                $this->unlock($lock);
             }
         }
 
-        return $keys[$this->dir] = $key;
+        return $key === '' ? '' : $keys[$this->dir] = $key;
+    }
+
+    /** The key: the name of the file of the notes, else the key.php of an older version; '' when there is none. */
+    private function foundKey(): string
+    {
+        // scandir, not glob: a site root with [ ] in its path would be read as a pattern
+        foreach (@scandir($this->dir) ?: [] as $name) {
+            if (preg_match('/^([0-9a-f]{32})\.json$/', $name, $m)) {
+                return $m[1];
+            }
+        }
+        $key = (string) ($this->readFile($this->dir . '/key.php')['key'] ?? '');
+
+        return preg_match('/^[0-9a-f]{32}$/', $key) ? $key : '';
+    }
+
+    /** The file of the notes ('state') or of the run ('job'), '' without a key. */
+    private function notesFile(string $name, bool $create = false): string
+    {
+        $key = $this->key($create);
+
+        return $key === '' ? '' : $this->dir . '/' . $key . ($name === 'job' ? '-job' : '') . '.json';
+    }
+
+    private function readNotes(string $name): array
+    {
+        $file = $this->notesFile($name);
+
+        // the PHP file of a version before 1.21.3 until the notes are written again
+        return $file !== '' && is_file($file) ? $this->readFile($file) : $this->readFile($this->dir . '/' . $name . '.php');
+    }
+
+    private function writeNotes(string $name, array $data): bool
+    {
+        $file = $this->notesFile($name, true);
+        if ($file === '' || !$this->writeFile($file, $data)) {
+            return false;
+        }
+        @unlink($this->dir . '/' . $name . '.php');
+        if ($name === 'state') {
+            // the key is kept by the name of the notes now
+            @unlink($this->dir . '/key.php');
+        }
+
+        return true;
+    }
+
+    private function dropNotes(string $name): void
+    {
+        $file = $this->notesFile($name);
+        if ($file !== '') {
+            @unlink($file);
+        }
+        @unlink($this->dir . '/' . $name . '.php');
+    }
+
+    /**
+     * The notes of a version before 1.21.3 (state.php, key.php, job.php: PHP files that security scanners
+     * flag in media) moved to their JSON files, under the locks of the notes and of the run.
+     */
+    public function migrate(): void
+    {
+        if (is_file($this->dir . '/state.php') || is_file($this->dir . '/key.php')) {
+            $this->update(static function (): void {
+            });
+        }
+        if (is_file($this->dir . '/job.php') && ($lock = $this->lock('job', true))) {
+            try {
+                $job = $this->readNotes('job');
+                $job ? $this->writeNotes('job', $job) : $this->dropNotes('job');
+            } finally {
+                $this->unlock($lock);
+            }
+        }
     }
 
     /** @return string[] every file in the folders of copies (the key's and any older one) */
     private function copyFiles(): array
     {
         $out = [];
-        foreach (glob($this->dir . '/*', GLOB_ONLYDIR) ?: [] as $sub) {
-            if (!preg_match('#/[0-9a-f]{32}$#', $sub)) {
+        foreach (@scandir($this->dir) ?: [] as $name) {
+            $sub = $this->dir . '/' . $name;
+            if (!preg_match('/^[0-9a-f]{32}$/', $name) || !is_dir($sub)) {
                 continue;
             }
             $iter = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($sub, \FilesystemIterator::SKIP_DOTS),

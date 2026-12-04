@@ -2,6 +2,12 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 1.21.3 — 2026-12-04
+
+### 🛡 No PHP files in the media folder <!-- fix -->
+
+The compressed originals kept their notes (the list of copies, the key of their folder and the run of *Compress all*) in `state.php`, `key.php` and `job.php` in `media/mertools-originals`. They were data behind a line that stops PHP, but security scanners rightly flag any PHP file in `media` (Admin Tools: *PHP files should not be in media, image, file and language folders*). The notes are now plain JSON files named by the same random key as the folder of the copies, so nobody can guess their address either. The update moves the existing notes at once, keeping every copy and its key; if that is not possible then, they move with the next compression.
+
 ## 1.21.2 — 2026-12-03
 
 ### 🎬 YouTube and Vimeo video backgrounds wait for consent <!-- addition -->

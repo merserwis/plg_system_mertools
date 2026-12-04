@@ -32,11 +32,10 @@ const marked = (rel) => execFileSync('docker', ['exec', C, 'head', '-c', '600', 
 const md5 = (rel) => sh('md5sum ' + WWW + rel + ' 2>/dev/null | cut -c1-32').trim();
 const size = (rel) => Number(sh('stat -c %s ' + WWW + rel).trim());
 const exists = (rel) => sh('[ -e ' + WWW + rel + ' ] && echo y || echo n').trim() === 'y';
-/** the copy of a picture: under the random key of the copies folder */
-const state = () => JSON.parse(php(`$r = @file_get_contents('${WWW}media/mertools-originals/state.php');
-  echo $r ? substr($r, strpos($r, "\n") + 1) : '{}';`) || '{}');
-const copyOf = (rel) => 'media/mertools-originals/' + php(`$r = @file_get_contents('${WWW}media/mertools-originals/key.php');
-  echo $r ? (json_decode(substr($r, strpos($r, "\n") + 1), true)['key'] ?? '') : '';`).trim() + '/' + rel;
+/** the notes: <key>.json, the key also the name of the folder of the copies */
+const notesFile = () => php(`$f = preg_grep('#/[0-9a-f]{32}\\.json$#', glob('${WWW}media/mertools-originals/*.json') ?: []); echo $f ? reset($f) : '';`).trim();
+const state = () => { const f = notesFile(); return JSON.parse((f && php(`echo file_get_contents('${f}');`)) || '{}'); };
+const copyOf = (rel) => 'media/mertools-originals/' + (notesFile().match(/([0-9a-f]{32})\.json$/) || ['', ''])[1] + '/' + rel;
 
 // the pictures, made with GD in the container: a photo at quality 95, a graphic PNG, a PNG of noise
 const make = (to, kind) => php(`
@@ -122,6 +121,7 @@ run(async ({ login }) => {
   check('the uploads found in the answers: no look through the folder left', !(after.scan && after.scan.since) && Object.keys(after.pending || {}).length === 0, JSON.stringify(after.scan));
   sh(`rm -f ${WWW}${DIR}/late.jpg`);
   check('copies folder closed to the web', exists('media/mertools-originals/.htaccess'));
+  check('no PHP file in media (security scanners flag them)', sh(`ls ${WWW}media/mertools-originals/ | grep -c '\\.php$' || true`).trim() === '0');
 
   // ---------------------------------------------------------------- the panel and a try
   await page.reload();
@@ -176,8 +176,8 @@ run(async ({ login }) => {
   await page.click('dialog.mt-cmp-dlg[open] .btn-close');
 
   // the copy of the logo made 40 days ago: removed when the panel opens (30 days kept)
-  php(`$f = '${WWW}media/mertools-originals/state.php'; $raw = file_get_contents($f); $g = "<?php exit; ?>\\n";
-    $s = json_decode(substr($raw, strlen($g)), true); $s['backups']['${DIR}/all/logo.png']['t'] -= 40 * 86400; file_put_contents($f, $g . json_encode($s, JSON_UNESCAPED_SLASHES));`);
+  php(`$f = '${notesFile()}'; $s = json_decode(file_get_contents($f), true);
+    $s['backups']['${DIR}/all/logo.png']['t'] -= 40 * 86400; file_put_contents($f, json_encode($s, JSON_UNESCAPED_SLASHES));`);
   await page.reload();
   await page.waitForSelector('.mt-cmp-figures dt');
   check('a copy past its days removed', !exists(copyOf(DIR + '/all/logo.png')));
