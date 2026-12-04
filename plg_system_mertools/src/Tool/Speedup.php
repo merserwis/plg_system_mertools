@@ -884,36 +884,61 @@ final class Speedup
         . 'span{display:inline-flex;align-items:center;gap:9px;padding:10px 18px;border-radius:24px;background:#fff;color:#1a73e8;'
         . 'font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:background .2s}'
         . 'i{width:14px;height:14px;border-radius:50% 50% 50% 0;background:#ea4335;transform:rotate(-45deg)}'
+        . 'i.calendar,i.jotform{border-radius:2px;transform:none;background:#fff;border:2px solid currentColor}i.calendar{border-top-width:5px}'
         . 'small{font-size:12px;color:#5f6368;max-width:32em}'
         . 'a:hover span,a:focus-visible span{background:#f1f3f4}a:focus-visible{outline:3px solid #1a73e8;outline-offset:-3px}';
 
     /**
-     * A Google map in a frame (google.com/maps/embed, or maps?…&output=embed) connects to Google only when the visitor
-     * asks for it: until then the frame shows a button ($label) and a line ($note) in its own document (srcdoc), a
-     * click opens the map in that same frame. Otherwise the frame sends Google the visitor's address (IP) as the page
-     * loads, before any consent. The frame's size, its own attributes and its address stay; frames with srcdoc or a
-     * sandbox, and frames written in a script, style or textarea, are left alone. Gridbox's Map element (Google's script with a key) is not a frame and is not changed.
+     * Jotform's embed handler (cdn.jotfor.ms) and its call wait with the form: run on the click, before the frame
+     * loads (the handler clones the frame with its own address, srcdoc and all), then the frame drops its srcdoc.
      */
-    public static function mapFacade(string $html, string $label, string $note = '', string $nonce = ''): string
+    // one run of the held scripts for the page: a click while they load (a second one, another form's) waits for it
+    private const JOTFORM_JS = '(function(d){var w=[],b;function run(f){w.push(f);if(b)return;b=1;var l=[].slice.call(d.querySelectorAll(\'script[type="text/plain"][data-mt-frame]\'));'
+        . '(function n(){var o=l.shift(),s,u;if(!o){b=0;w.splice(0).forEach(function(f){((f.id&&d.getElementById(f.id))||f).removeAttribute("srcdoc")});return}'
+        . 's=d.createElement("script");if(o.nonce)s.nonce=o.nonce;u=o.getAttribute("data-mt-src");'
+        . 'if(u){s.onload=s.onerror=n;s.src=u;o.replaceWith(s)}else{s.text=o.text;o.replaceWith(s);n()}})()}'
+        . 'function hook(f){var c,a;try{c=f.contentDocument}catch(e){}a=c&&c.querySelector("a");'
+        . 'if(a&&!a.mt){a.mt=1;a.addEventListener("click",function(e){e.preventDefault();run(f)})}}'
+        // shortcut: a second form's frame, cloned by the handler run for the first, opens by its link alone (no resizing until reloaded)
+        . 'd.querySelectorAll(\'iframe[data-mt-frame="jotform"][srcdoc]\').forEach(function(f){hook(f);f.addEventListener("load",function(){hook(f)})})})(document);';
+
+    /**
+     * A frame of another service connects to it only when the visitor asks for it: until then the frame shows a button
+     * (label) and a line (note) in its own document (srcdoc), a click opens the service in that same frame. Otherwise
+     * the frame sends the service the visitor's address (IP), and Google's calendar or Jotform their cookies, as the
+     * page loads, before any consent. $kinds: map (google.com/maps/embed, maps?…&output=embed), calendar (Google
+     * Calendar's /calendar/embed), jotform (a Jotform form, form.jotform.com/<id>) => [label, note]. The frame's
+     * size, its own attributes and its address stay; frames with srcdoc or a sandbox, and frames written in a script,
+     * style or textarea, are left alone. Gridbox's Map element (Google's script with a key) is not a frame and is not changed.
+     *
+     * @param array<string, array{0: string, 1: string}> $kinds
+     */
+    public static function frameFacade(string $html, array $kinds, string $nonce = ''): string
     {
-        if (stripos($html, '<iframe') === false || stripos($html, '/maps') === false) {
+        if ($kinds === [] || stripos($html, '<iframe') === false) {
             return $html;
         }
 
-        return self::outsideCode($html, fn (string $part) => (string) preg_replace_callback('#<iframe\b(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>#i', function (array $m) use ($label, $note, $nonce): string {
+        $html = self::outsideCode($html, fn (string $part) => (string) preg_replace_callback('#<iframe\b(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>#i', function (array $m) use ($kinds, $nonce): string {
             $tag   = $m[0];
             $attrs = self::attributes($tag);
             if (isset($attrs['srcdoc']) || isset($attrs['sandbox']) || !isset($attrs['src'])) {
                 return $tag;
             }
-            $map = self::mapUrl(html_entity_decode($attrs['src'], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-            if ($map === null) {
+            $src = html_entity_decode($attrs['src'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            foreach ($kinds as $kind => [$label, $note]) {
+                $url = self::frameUrl($kind, $src);
+                if ($url !== null) {
+                    break;
+                }
+            }
+            if ($url === null) {
                 return $tag;
             }
             $doc = '<!DOCTYPE html><meta charset="utf-8">' . self::nonced('<style>' . self::MAP_CSS . '</style>', $nonce)
-                . '<a href="' . self::h($map) . '"><span><i></i>' . self::h($label) . '</span>'
+                . '<a href="' . self::h($url) . '"><span><i' . ($kind === 'map' ? '' : ' class="' . $kind . '"') . '></i>' . self::h($label) . '</span>'
                 . (trim($note) === '' ? '' : '<small>' . self::h($note) . '</small>') . '</a>';
-            $add = ' srcdoc="' . self::h($doc) . '" data-mt-map="1"';
+            $add = ' srcdoc="' . self::h($doc) . '"' . ($kind === 'map' ? ' data-mt-map="1"' : ' data-mt-frame="' . $kind . '"');
             if (!isset($attrs['loading'])) {
                 $add .= ' loading="lazy"';
             }
@@ -923,6 +948,48 @@ final class Speedup
 
             return (string) preg_replace('#\s*/?>$#', $add . '>', $tag, 1);
         }, $part));
+
+        return str_contains($html, 'data-mt-frame="jotform"') ? self::holdJotform($html, $nonce) : $html;
+    }
+
+    /** the https address of a frame of that kind to show on a click, or null */
+    private static function frameUrl(string $kind, string $src): ?string
+    {
+        return match ($kind) {
+            'map'      => self::mapUrl($src),
+            'calendar' => preg_match('#^\s*(?:https?:)?//(calendar\.google\.com|www\.google\.com)(/calendar(?:/u/\d+)?/embed)\?([^\s\#]*)\s*$#i', $src, $u)
+                ? 'https://' . strtolower($u[1]) . $u[2] . '?' . $u[3] : null,
+            'jotform'  => preg_match('#^\s*(?:https?:)?//((?:[a-z0-9-]+\.)*(?:jotform\.com|jotformeu\.com|jotform\.us|jotform\.ca|jotform\.me))(/(?:form/)?\d{6,}/?)(\?[^\s\#]*)?\s*$#i', $src, $u)
+                ? 'https://' . strtolower($u[1]) . $u[2] . ($u[3] ?? '') : null,
+            default    => null,
+        };
+    }
+
+    /**
+     * Jotform's embed handler (a script of cdn.jotfor.ms) and the script calling it wait as text/plain until the form
+     * is asked for (JOTFORM_JS): loaded at once they would reach Jotform before any click. The address as
+     * data-mt-src, out of the reach of Gridbox's joining of the site's scripts.
+     */
+    private static function holdJotform(string $html, string $nonce): string
+    {
+        $held = 0;
+        $html = (string) preg_replace_callback('#<script\b([^>]*)>(.*?)</script>#is', function (array $m) use (&$held): string {
+            [$tag, $attrs, $body] = $m;
+            $type = preg_match('#\stype\s*=\s*["\']?([^"\'\s>]*)#i', $attrs, $t) ? strtolower($t[1]) : '';
+            if (!\in_array($type, ['', 'text/javascript', 'application/javascript', 'text/mertools-delay'], true)
+                || (!preg_match('#\ssrc\s*=\s*["\']?(?:https?:)?//cdn\.jotfor\.ms/[^"\'\s>]*embed-handler#i', $attrs) && !str_contains($body, 'jotformEmbedHandler('))) {
+                return $tag;
+            }
+            $held++;
+            $attrs = (string) preg_replace('#\stype\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s"\'=<>`]+)#i', '', $attrs);
+
+            return '<script type="text/plain" data-mt-frame="jotform"' . preg_replace('#(\s)src(\s*=)#i', '$1data-mt-src$2', $attrs, 1) . '>' . $body . '</script>';
+        }, $html);
+        if ($held === 0 || ($end = strripos($html, '</body>')) === false) {
+            return $html;
+        }
+
+        return substr_replace($html, self::nonced('<script>' . self::JOTFORM_JS . '</script>', $nonce), $end, 0);
     }
 
     /** the https address of a Google map made to be embedded, or null */

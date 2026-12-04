@@ -96,7 +96,7 @@ use Merserwis\Plugin\System\MerTools\Tool\UrlNormalizer;
 
 final class MerTools extends CMSPlugin implements SubscriberInterface
 {
-    public const VERSION = '1.21.3';
+    public const VERSION = '1.21.4';
 
     /** the language file (60 KB) is loaded only where texts are needed, not on every page view */
     protected $autoloadLanguage = false;
@@ -472,10 +472,14 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
             $html = Consent::noCookieYoutube($html);
         }
 
-        if (Consent::maps($this->params) && stripos($html, '/maps') !== false) {
+        if (stripos($html, '<iframe') !== false && ($frames = Consent::frames($this->params))) {
             $this->loadLanguage();
-            $html = Speedup::mapFacade($html, $this->translate('PLG_SYSTEM_MERTOOLS_CONSENT_MAPS_SHOW') ?: 'Show the map',
-                $this->translate('PLG_SYSTEM_MERTOOLS_CONSENT_MAPS_NOTE'), (string) $this->getApplication()->get('csp_nonce', ''));
+            $kinds = [];
+            foreach ($frames as $kind) {
+                $key          = 'PLG_SYSTEM_MERTOOLS_CONSENT_' . ['map' => 'MAPS', 'calendar' => 'CALENDAR', 'jotform' => 'JOTFORM'][$kind];
+                $kinds[$kind] = [$this->translate($key . '_SHOW') ?: 'Show', $this->translate($key . '_NOTE')];
+            }
+            $html = Speedup::frameFacade($html, $kinds, (string) $this->getApplication()->get('csp_nonce', ''));
         }
 
         return Consent::hold($html, Consent::rules($this->params));

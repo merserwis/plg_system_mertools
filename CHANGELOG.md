@@ -2,6 +2,16 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 1.21.4 — 2026-12-04
+
+### 📅 Google calendars and Jotform forms load on a click <!-- addition -->
+
+A Google calendar embedded in a frame (`calendar.google.com/calendar/embed`) and a Jotform form in a frame (`form.jotform.com/…`) no longer connect to Google or Jotform as the page loads. Before, the calendar set Google's cookie `NID` and the form Jotform's cookies `guest` and `userReferer` for every visitor, before any consent, and both sent the visitor's IP address. Now a button of the same size stands in their place, *Show the calendar* or *Show the form*, and a click opens them there. Jotform's script that fits the frame's height to the form (`cdn.jotfor.ms`) waits too and runs with the click, so the form opens once, at its full height. Settings *Google calendars on a click* and *Jotform forms on a click* in the cookie consent tab, both on by default. What visitors type in a Jotform form still goes to Jotform, so a data processing agreement with Jotform is needed.
+
+### 🏷️ Google's tags wait for consent to analytics <!-- change -->
+
+Google Tag Manager and Google's tag (`gtag.js`) now run only once the visitor allows analytics: a new rule `tracking: googletagmanager.com` in *Scripts waiting for consent*. Before, they ran at once with every consent denied and sent Google signals without cookies before any choice. After an update the rule is added to the rules saved on the site, unless they already name Google's tags. Remove the line to let the tags run at once as before. Tags that Google Tag Manager starts, such as Google Ads, now wait together with it.
+
 ## 1.21.3 — 2026-12-04
 
 ### 🛡 No PHP files in the media folder <!-- fix -->

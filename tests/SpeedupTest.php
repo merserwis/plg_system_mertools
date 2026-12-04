@@ -487,28 +487,54 @@ $check('cover: once', Speedup::videoCover($vc, 'N1'), $vc);
 $check('cover: also with Gridbox\'s compressed scripts (compress_js)', str_contains(Speedup::videoCover('<head></head><body><script src="/templates/gridbox/js/min/0123abcd.min.js?1"></script></body>'), 'id="mertools-vcover"'), true);
 $check('cover: not a Gridbox page', Speedup::videoCover('<head></head><body></body>'), '<head></head><body></body>');
 
-// Google maps in frames: a button until clicked (mapFacade)
+// Google maps in frames: a button until clicked (frameFacade)
+$mf  = fn (string $h, string $l, string $n = '', string $no = '') => Speedup::frameFacade($h, ['map' => [$l, $n]], $no);
 $map = '<iframe src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2442.57!2d20.99!3d52.2!4m2!3m1!1s0x0%3A0x1!5e0!3m2!1spl!2spl!4v1" width="600" height="450" style="border:0;" allowfullscreen="" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>';
-$f   = Speedup::mapFacade('<p>a</p>' . $map, 'Pokaż mapę', 'Mapa Google wczyta się po kliknięciu.', 'N1');
+$f   = $mf('<p>a</p>' . $map, 'Pokaż mapę', 'Mapa Google wczyta się po kliknięciu.', 'N1');
 $doc = preg_match('#\ssrcdoc="([^"]*)"#', $f, $d) ? html_entity_decode($d[1], ENT_QUOTES | ENT_HTML5, 'UTF-8') : '';
 $check('map: the frame keeps its address, size and attributes', str_starts_with($f, '<p>a</p>' . substr($map, 0, -strlen('></iframe>'))), true);
 $check('map: its document a link to the map in the frame itself', str_contains($doc, '<a href="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2442.57!2d20.99!3d52.2!4m2!3m1!1s0x0%3A0x1!5e0!3m2!1spl!2spl!4v1">'), true);
 $check('map: the button and the line', str_contains($doc, '<span><i></i>Pokaż mapę</span><small>Mapa Google wczyta się po kliknięciu.</small>'), true);
 $check('map: the style with the nonce, no script', str_contains($doc, '<style nonce="N1">') && !str_contains($doc, '<script'), true);
 $check('map: marked, titled, its own loading kept', str_contains($f, ' data-mt-map="1" title="Pokaż mapę">') && substr_count($f, 'loading=') === 1, true);
-$check('map: idempotent', Speedup::mapFacade($f, 'Pokaż mapę'), $f);
-$g2 = Speedup::mapFacade('<IFRAME SRC="//maps.google.pl/maps?q=Warszawa&amp;output=embed"></IFRAME>', 'Map');
+$check('map: idempotent', $mf($f, 'Pokaż mapę'), $f);
+$g2 = $mf('<IFRAME SRC="//maps.google.pl/maps?q=Warszawa&amp;output=embed"></IFRAME>', 'Map');
 $check('map: an old maps?…&output=embed of any Google, made https', str_contains(html_entity_decode($g2), '<a href="https://maps.google.pl/maps?q=Warszawa&amp;output=embed">') && str_contains($g2, ' loading="lazy"'), true);
-$check('map: My Maps', str_contains(Speedup::mapFacade('<iframe src="https://www.google.com/maps/d/embed?mid=1abc&amp;ehbc=2E312F"></iframe>', 'Map'), 'data-mt-map'), true);
-$check('map: an Embed API address with a key', str_contains(Speedup::mapFacade('<iframe src="https://www.google.com/maps/embed/v1/place?key=K&amp;q=Warszawa"></iframe>', 'Map'), 'data-mt-map'), true);
+$check('map: My Maps', str_contains($mf('<iframe src="https://www.google.com/maps/d/embed?mid=1abc&amp;ehbc=2E312F"></iframe>', 'Map'), 'data-mt-map'), true);
+$check('map: an Embed API address with a key', str_contains($mf('<iframe src="https://www.google.com/maps/embed/v1/place?key=K&amp;q=Warszawa"></iframe>', 'Map'), 'data-mt-map'), true);
 $same = ['<iframe src="https://www.google.com/maps/place/Warszawa"></iframe>', '<iframe src="https://www.google.com/maps?q=Warszawa"></iframe>',
     '<iframe src="https://evil.example/maps/embed?pb=1"></iframe>', '<iframe src="https://www.google.com.evil.example/maps/embed?pb=1"></iframe>',
     '<iframe sandbox src="https://www.google.com/maps/embed?pb=1"></iframe>', '<iframe srcdoc="x" src="https://www.google.com/maps/embed?pb=1"></iframe>',
     '<a href="https://www.google.com/maps/embed?pb=1">map</a>'];
-$check('map: not a map to embed, another site, sandbox, srcdoc, a link: as they are', array_map(fn ($h) => Speedup::mapFacade($h, 'Map'), $same), $same);
+$check('map: not a map to embed, another site, sandbox, srcdoc, a link: as they are', array_map(fn ($h) => $mf($h, 'Map'), $same), $same);
 $code = '<script>var x = "<iframe src=\'https://www.google.com/maps/embed?pb=1\'></iframe>";</script><style>/* <iframe src="https://www.google.com/maps/embed?pb=1"> */</style><textarea><iframe src="https://www.google.com/maps/embed?pb=1"></iframe></textarea>';
-$check('map: a frame in a script, style or textarea as it is (a quote of srcdoc would break the script)', Speedup::mapFacade($code . $map, 'Map'), $code . Speedup::mapFacade($map, 'Map'));
-$check('map: a quote or tag in the label escaped', str_contains(html_entity_decode(Speedup::mapFacade($map, '"<b>"')), '<span><i></i>&quot;&lt;b&gt;&quot;</span></a>'), true);
+$check('map: a frame in a script, style or textarea as it is (a quote of srcdoc would break the script)', $mf($code . $map, 'Map'), $code . $mf($map, 'Map'));
+$check('map: a quote or tag in the label escaped', str_contains(html_entity_decode($mf($map, '"<b>"')), '<span><i></i>&quot;&lt;b&gt;&quot;</span></a>'), true);
+
+// Google's calendar and Jotform's forms in frames: a button until clicked (1.21.4), the frames as on andersa21a (made-up IDs)
+$kinds = ['map' => ['Pokaż mapę', ''], 'calendar' => ['Pokaż kalendarz', 'Kalendarz Google wczyta się po kliknięciu.'], 'jotform' => ['Pokaż formularz', 'Formularz Jotform wczyta się po kliknięciu.']];
+$cal   = '<iframe src="https://calendar.google.com/calendar/embed?height=800&amp;wkst=2&amp;ctz=Europe%2FWarsaw&amp;mode=WEEK&amp;src=Y19hYmNA&amp;color=%23F4511E" style="border-width:0" width="800" height="800" frameborder="0" scrolling="no"></iframe>';
+$jf    = '<iframe id="JotFormIFrame-200000000000001" title="Booking" onload="window.parent.scrollTo(0,0)" allowtransparency="true" src="https://form.jotform.com/200000000000001" frameborder="0" style="min-width:100%;height:539px;border:none;" scrolling="no"></iframe>';
+$jfjs  = '<script src="https://cdn.jotfor.ms/s/umd/latest/for-form-embed-handler.js"></script><script>window.jotformEmbedHandler("iframe[id=\'JotFormIFrame-200000000000001\']", "https://form.jotform.com/")</script>';
+$page  = "<html><body>$cal$jf$jfjs<script src=\"/x.js\"></script></body></html>";
+$ff    = Speedup::frameFacade($page, $kinds, 'N1');
+$docOf = fn (string $h, string $kind) => preg_match('#\ssrcdoc="([^"]*)" data-mt-frame="' . $kind . '"#', $h, $d) ? html_entity_decode($d[1], ENT_QUOTES | ENT_HTML5, 'UTF-8') : '';
+$check('calendar: a link to the calendar in the frame, its button and line', str_contains($docOf($ff, 'calendar'), '<a href="https://calendar.google.com/calendar/embed?height=800&amp;wkst=2&amp;ctz=Europe%2FWarsaw&amp;mode=WEEK&amp;src=Y19hYmNA&amp;color=%23F4511E"><span><i class="calendar"></i>Pokaż kalendarz</span><small>Kalendarz Google wczyta się po kliknięciu.</small></a>'), true);
+$check('calendar: the frame keeps its address and size', str_contains($ff, substr($cal, 0, -strlen('></iframe>')) . ' srcdoc='), true);
+$check('jotform: a link to the form, its own title kept', str_contains($docOf($ff, 'jotform'), '<a href="https://form.jotform.com/200000000000001"><span><i class="jotform"></i>Pokaż formularz</span>') && substr_count($ff, 'title=') === 2, true);
+$check('jotform: the handler and its call wait, the handler\'s address hidden from Gridbox\'s joining', str_contains($ff, '<script type="text/plain" data-mt-frame="jotform" data-mt-src="https://cdn.jotfor.ms/s/umd/latest/for-form-embed-handler.js"></script><script type="text/plain" data-mt-frame="jotform">window.jotformEmbedHandler('), true);
+$check('jotform: other scripts as they are', str_contains($ff, '<script src="/x.js"></script>'), true);
+$check('jotform: the opening script once, before </body>, with the nonce', substr_count($ff, '<script nonce="N1">(function(d){var w=[],b;function run(f)') === 1 && str_ends_with($ff, '})(document);</script></body></html>'), true);
+$check('jotform: twice the same', Speedup::frameFacade($ff, $kinds, 'N1'), $ff);
+$check('jotform off: the form and its handler as they are, the calendar still held', [str_contains($f2 = Speedup::frameFacade($page, ['calendar' => $kinds['calendar']]), $jf . $jfjs), str_contains($f2, 'data-mt-frame="calendar"')], [true, true]);
+$check('jotform: the EU and a user\'s form address, /form/<id>', array_map(fn ($u) => str_contains(Speedup::frameFacade('<iframe src="' . $u . '"></iframe>', $kinds), 'data-mt-frame="jotform"'),
+    ['https://form.jotformeu.com/200000000000001', 'https://eu.jotform.com/200000000000001?a=1', '//merserwis.jotform.com/form/200000000000001']), [true, true, true]);
+$notOurs = ['<iframe src="https://form.jotform.com.evil.example/200000000000001"></iframe>', '<iframe src="https://evil.example/jotform.com/200000000000001"></iframe>',
+    '<iframe src="https://www.jotform.com/pricing/"></iframe>', '<iframe src="https://calendar.google.com.evil.example/calendar/embed?src=x"></iframe>',
+    '<iframe src="https://calendar.google.com/calendar/u/0/r"></iframe>', '<iframe src="https://evil.example/calendar/embed?src=x"></iframe>'];
+$check('calendar, jotform: other addresses as they are', array_map(fn ($h) => Speedup::frameFacade($h, $kinds), $notOurs), $notOurs);
+$check('the old address of a calendar, www.google.com/calendar/embed', str_contains(Speedup::frameFacade('<iframe src="https://www.google.com/calendar/embed?src=x"></iframe>', $kinds), 'data-mt-frame="calendar"'), true);
+$check('no handler on the page: no opening script', str_contains(Speedup::frameFacade("<body>$jf</body>", $kinds), '<script'), false);
 
 echo $fail === 0 ? "\nALL PASS\n" : "\n$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);

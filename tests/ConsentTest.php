@@ -54,7 +54,11 @@ $held = Consent::hold($html, Consent::rules($p));
 $check('pixel held as targeting', substr_count($held, '<script type="text/plain" data-mertools-consent="targeting">'), 1);
 $check('pixel code kept whole', str_contains($held, "fbq('track', 'PageView');\n</script>"), true);
 $check('pixel <noscript> taken out', str_contains($held, 'facebook.com/tr'), false);
-$check('GTM runs (Consent Mode)', str_contains($held, $gtm), true);
+$heldGtm = str_replace('<script>', '<script type="text/plain" data-mertools-consent="tracking">', $gtm);
+$check('GTM held until analytics are allowed (basic Consent Mode, 1.21.4)', str_contains($held, $heldGtm), true);
+$check('without the rule GTM runs (advanced Consent Mode)', str_contains(Consent::hold($html, Consent::rules(new Registry(['consent_scripts' => "targeting: fbq("]))), $gtm), true);
+$check('gtag.js held, its address hidden; the inline config stays', Consent::hold('<script async src="https://www.googletagmanager.com/gtag/js?id=G-TEST"></script><script>gtag(\'config\', \'G-TEST\');</script>', Consent::rules($p)),
+    '<script type="text/plain" data-mertools-consent="tracking" async data-mertools-src="https://www.googletagmanager.com/gtag/js?id=G-TEST"></script><script>gtag(\'config\', \'G-TEST\');</script>');
 $check('JSON options untouched', str_contains($held, $json), true);
 $check('script marked for TermsFeed: its address hidden from Gridbox\'s joining', str_contains($held, '<script type="text/plain" cookie-consent="tracking" data-mertools-src="https://static.hotjar.com/c/hotjar-1.js"></script>'), true);
 $check('a marked script that is not text/plain untouched', Consent::hold('<script cookie-consent="strictly-necessary" src="/a.js"></script>', []), '<script cookie-consent="strictly-necessary" src="/a.js"></script>');
@@ -70,7 +74,7 @@ $clean = Consent::dropTermsFeed($held);
 $check('TermsFeed loader gone', str_contains($clean, 'cookie-consent.js'), false);
 $check('TermsFeed run() gone', str_contains($clean, 'cookieconsent.run'), false);
 $check('TermsFeed noscript and comments gone', str_contains($clean, 'TermsFeed'), false);
-$check('the rest of the page stays', str_contains($clean, '<p>x</p>') && str_contains($clean, $gtm) && str_contains($clean, $own), true);
+$check('the rest of the page stays', str_contains($clean, '<p>x</p>') && str_contains($clean, $heldGtm) && str_contains($clean, $own), true);
 $check('a script marked cookie-consent= stays', str_contains($clean, 'cookie-consent="tracking" data-mertools-src='), true);
 
 $head = Consent::injectHead($clean, Consent::headScript($p), 'N0nce');
@@ -125,7 +129,7 @@ $check('youtube: a page without YouTube untouched', Consent::noCookieYoutube('<p
 $check('video background: on by default', Consent::videoBackground($p), true);
 $check('video background: off when set', Consent::videoBackground(new Registry(['consent_video_bg' => '0'])), false);
 $check('video background: not held when the window has no functional level', Consent::videoBackground(new Registry(['consent_levels' => ['tracking']])), false);
-$check('maps: on by default, off when set', [Consent::maps($p), Consent::maps(new Registry(['consent_maps' => '0']))], [true, false]);
+$check('frames: maps, calendars and Jotform by default, each off when set', [Consent::frames($p), Consent::frames(new Registry(['consent_maps' => '0', 'consent_jotform' => '0']))], [['map', 'calendar', 'jotform'], ['calendar']]);
 $g  = '<script src="/templates/gridbox/js/gridbox.js?2.20.5"></script><p>x</p>';
 $vb = Consent::holdVideoBackground($g, '#000', 'N1');
 $check('video background: the wrap right after Gridbox\'s script, with the nonce',

@@ -32,7 +32,7 @@ final class Consent
 
     /** Trackers held until their level is allowed: "level: a piece of their address or code". */
     public const RULES = "targeting: connect.facebook.net\ntargeting: fbq(\ntargeting: facebook.com/tr?\ntargeting: snap.licdn.com\ntargeting: analytics.tiktok.com\n"
-        . "tracking: static.hotjar.com\ntracking: mc.yandex.ru";
+        . "tracking: static.hotjar.com\ntracking: mc.yandex.ru\ntracking: googletagmanager.com";
 
     public const POSITIONS = ['center', 'bottom', 'corner'];
 
@@ -165,10 +165,11 @@ final class Consent
         return (bool) (int) $params->get('consent_video_bg', 1) && \in_array('functionality', self::levels($params), true);
     }
 
-    /** Are Google's maps in frames loaded only on a click (Speedup::mapFacade)? */
-    public static function maps(Registry $params): bool
+    /** The frames loaded only on a click (Speedup::frameFacade): Google's maps, Google's calendar, Jotform's forms. */
+    public static function frames(Registry $params): array
     {
-        return (bool) (int) $params->get('consent_maps', 1);
+        return array_keys(array_filter(['map' => 'consent_maps', 'calendar' => 'consent_calendar', 'jotform' => 'consent_jotform'],
+            fn (string $key) => (bool) (int) $params->get($key, 1)));
     }
 
     /**

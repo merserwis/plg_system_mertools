@@ -69,6 +69,29 @@ class PlgSystemMertoolsInstallerScript extends InstallerScript
     }
 
     /**
+     * 1.21.4: Google Tag Manager and Google's tag wait for consent to analytics (a rule of consent_scripts, now among
+     * its defaults); settings saved before keep their own list, so the rule is added to it, unless it names Google's tags already.
+     */
+    private function holdGoogleTags(): void
+    {
+        if ($this->previous === '' || version_compare($this->previous, '1.21.4', '>=')) {
+            return;
+        }
+        $settings = $this->savedSettings();
+        if (!isset($settings['consent_scripts']) || stripos((string) $settings['consent_scripts'], 'googletagmanager.com') !== false) {
+            return;
+        }
+        $settings['consent_scripts'] = ltrim(rtrim((string) $settings['consent_scripts']) . "\ntracking: googletagmanager.com");
+        try {
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $db->setQuery('UPDATE ' . $db->quoteName('#__extensions') . ' SET params = ' . $db->quote(json_encode($settings, JSON_UNESCAPED_UNICODE))
+                . ' WHERE type = ' . $db->quote('plugin') . ' AND folder = ' . $db->quote('system') . ' AND element = ' . $db->quote('mertools'))->execute();
+        } catch (\Throwable $e) {
+            // the rule can be added by hand
+        }
+    }
+
+    /**
      * A fresh install enables the plugin so its tools work at once; an update leaves the
      * administrator's choice (enabled or not) as it is.
      */
@@ -253,6 +276,7 @@ class PlgSystemMertoolsInstallerScript extends InstallerScript
             $this->removeDroppedLanguages();
             $this->categoryPagesMoved();
             $this->keepLegacyDefaults();
+            $this->holdGoogleTags();
             // 1.7.0: the list of the pages left out of the sitemap is kept where it cannot be downloaded
             // (excluded.php); the old one could be read from the cache folder by anyone
             try {
