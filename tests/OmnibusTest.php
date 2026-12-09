@@ -151,6 +151,15 @@ $check('own lines survive taking the plugin lines off', Omnibus::dropPluginLines
 $check('nothing on sale: page as it was', Omnibus::productLines($clean, 815, [], $tpl, $pl), $clean);
 $check('text escaped', str_contains(Omnibus::productLines($clean, 815, ['815' => 5.0], 'A <b> & {price}', $pl), 'A &lt;b&gt; &amp; <span class="mt-omnibus-price">5,00 zł netto</span>'), true);
 
+// Gridbox 3 (PriceHelper): the prices in div.ba-add-to-cart-price-wrapper, emptied at each redraw: the lines after it
+$page3 = '<div class="ba-item-add-to-cart ba-item" id="item-1"><div class="ba-add-to-cart-wrapper">    <div class="ba-add-to-cart-price-wrapper ba-skip">' . "\n        "
+    . '<div class="ba-add-to-cart-price-sale">8 000,00 zł</div>' . "\n        " . '<div class="ba-add-to-cart-price">7 000,00 zł</div>' . "\n    </div>"
+    . '    <div class="ba-add-to-cart-button-wrapper ba-skip disabled"></div></div></div>';
+$out3 = Omnibus::productLines($page3, 815, ['815' => 100.0], $tpl, $pl);
+$check('G3: the line after the price wrapper, not in it', str_contains($out3, "7 000,00 zł</div>\n    </div>\n<div class=\"omnibus_info mt-omnibus\" data-omnibus-id=\"815\" data-mt-own>"), true);
+$check('G3: without a sale price too (one price in the wrapper)', str_contains(Omnibus::productLines(str_replace('<div class="ba-add-to-cart-price-sale">8 000,00 zł</div>', '', $page3), 815, ['815' => 100.0], $tpl, $pl),
+    "7 000,00 zł</div>\n    </div>\n<div class=\"omnibus_info mt-omnibus\""), true);
+
 // the lists
 $tile = fn (int $id, bool $sale) => '<li class="item ba-store-app-product active" data-id="' . $id . '"><div class="ba-blog-post-title"><a>P' . $id . '</a></div>'
     . '<div class="ba-blog-post-add-to-cart-wrapper"><div class="ba-blog-post-add-to-cart-price">'
@@ -165,6 +174,13 @@ $check('the button stays after the price box', str_contains($out, '</span></span
 $check('price kept on one row', str_contains(Omnibus::css(), '.mt-omnibus-price{white-space:nowrap}'), true);
 $check('twice: no second line', Omnibus::listLines($out, [4953 => 16450.0], $tpl, $pl), $out);
 $check('nothing known: page as it was', Omnibus::listLines($list, [], $tpl, $pl), $list);
+// Gridbox 3's tiles (HasContentWrapperTrait): div.content-ecommerce-item, the prices in div.ba-content-price-wrapper
+$tile3 = fn (int $id, bool $sale) => '<div class="ba-content-wrapper ba-border content-ecommerce-item" data-id="' . $id . '"><div class="ba-content-caption "><h2 class="ba-content-title">P' . $id . '</h2>'
+    . '            <div class="ba-content-price-wrapper">' . "\n                " . ($sale ? '<div class="ba-content-price-sale">16 450 zł</div>' : '') . "\n                "
+    . '<div class="ba-content-price">14 312 zł</div>' . "\n            </div>" . '<div class="ba-content-btn add-to-cart">btn</div></div></div>';
+$out3 = Omnibus::listLines('<div class="ba-content-list">' . $tile3(4953, true) . $tile3(3440, false) . '</div>', [4953 => 16450.0, 3440 => 100.0], $tpl, $pl);
+$check('G3 lists: a line after the prices of a product on sale, before the button', str_contains($out3, "14 312 zł</div>\n            </div><span class=\"mt-omnibus-list\">Najniższa cena z 30 dni przed obniżką: <span class=\"mt-omnibus-price\">16 450,00 zł netto</span></span><div class=\"ba-content-btn"), true);
+$check('G3 lists: only there', substr_count($out3, 'mt-omnibus-list'), 1);
 
 // scripts of the separate plugins
 $nonce = 'ZDZjMGRjNjQyMjVmN2JhMWFmMWMy';

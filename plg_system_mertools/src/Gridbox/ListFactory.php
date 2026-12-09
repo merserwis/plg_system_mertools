@@ -5,7 +5,7 @@
  * @subpackage  System.mertools
  *
  * Gridbox's own MVC factory, with one change: the models of the lists of apps and of pages are
- * MerTools' subclasses (AppsModel, PagesModel here), which put the pinned pages first and sort by a
+ * MerTools' subclasses (AppsModel, PagesModel, Gridbox 3's AppModel here), which put the pinned pages first and sort by a
  * column MerTools added. Put in place only for a request of such a list with something to order
  * (see GridboxLists::bootGridbox()); every other model, view and controller is Gridbox's.
  */
@@ -21,7 +21,8 @@ final class ListFactory extends MVCFactory
     /** @var array{pins: int[], expression: ?string, dir: string}|null the order of the list of this request */
     public static ?array $plan = null;
 
-    private const MODELS = ['model\\appsmodel' => AppsModel::class, 'model\\pagesmodel' => PagesModel::class];
+    /** Gridbox 2: AppsModel and PagesModel; Gridbox 3: AppModel for both */
+    private const MODELS = ['model\\appsmodel' => AppsModel::class, 'model\\pagesmodel' => PagesModel::class, 'model\\appmodel' => AppModel::class];
 
     /** Gridbox's factory as it was made (its namespace, form factory, database…), in this class. */
     public static function from(MVCFactory $factory): self

@@ -17,29 +17,34 @@ const { URL_, check, sql, run, install } = require('./lib');
 
 const PRODUCT = Number(sql("SELECT MIN(p.id) FROM #__gridbox_pages p JOIN #__gridbox_app a ON a.id = p.app_id WHERE a.type = 'products' AND p.page_category <> 'trashed'")[0][0]);
 
+const THREE = /^3/.test(sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache, '$.version')) FROM #__extensions WHERE element = 'com_gridbox' AND type = 'component'")[0][0]);
+// a field: Gridbox 2 a group of the page's settings; Gridbox 3 a group of the item's form
+const GROUP = THREE ? '.item-submission-form-wrapper .ba-field-group' : '.blog-post-editor-options-group';
+
 run(async ({ login, editor, uid }) => {
   const kept = () => {
     const row = sql(`SELECT profile_value FROM #__user_profiles WHERE user_id = ${uid} AND profile_key = 'mertools.foldedfields'`)[0];
     return row ? JSON.parse(row[0]) : null;
   };
-  const folded = (page, key) => page.evaluate((key) => !!document.querySelector(`.blog-post-editor-options-group[data-field-key="${key}"].mt-folded`), key);
-  const eye = (page, key) => page.click(`.blog-post-editor-options-group[data-field-key="${key}"] .mt-fold`);
+  const folded = (page, key) => page.evaluate(([key, group]) => !!document.querySelector(`${group}[data-field-key="${key}"].mt-folded`), [key, GROUP]);
+  const eye = (page, key) => page.click(`${GROUP}[data-field-key="${key}"] .mt-fold`);
   // a folded field is out of sight until Gridbox's "show hidden elements" of the left bar; then greyed
-  const look = (page, key) => page.evaluate((key) => {
-    const g = document.querySelector(`.blog-post-editor-options-group[data-field-key="${key}"]`);
-    const el = g.querySelector(':scope > .blog-post-editor-group-element');
+  const look = (page, key) => page.evaluate(([key, group, three]) => {
+    const g = document.querySelector(`${group}[data-field-key="${key}"]`);
+    // Gridbox 3: the whole group greyed
+    const el = three ? g : g.querySelector(':scope > .blog-post-editor-group-element');
     return { shown: g.offsetParent !== null, opacity: getComputedStyle(el).opacity };
-  }, key);
+  }, [key, GROUP, THREE]);
   // a click of the mouse (Gridbox turns the left bar off while the fields are open: the toggle must stay on)
   const hidden = async (page, show) => {
     await page.click(show ? '.show-hidden-elements a' : '.hide-hidden-elements a', { timeout: 5000 });
     await page.waitForFunction((on) => document.body.classList.contains('mt-show-folded') === on, show, { timeout: 5000 });
   };
-  const control = (page, key) => page.evaluate((key) => {
-    const g = document.querySelector(`.blog-post-editor-options-group[data-field-key="${key}"]`);
+  const control = (page, key) => page.evaluate(([key, group]) => {
+    const g = document.querySelector(`${group}[data-field-key="${key}"]`);
     const input = g.querySelector('input:not([type="hidden"]), textarea, select');
     return !!input && input.offsetParent !== null;
-  }, key);
+  }, [key, GROUP]);
 
   // the first browser: before 1.11 it kept "price" folded by itself
   let page = await login('light');
@@ -62,11 +67,18 @@ run(async ({ login, editor, uid }) => {
   await hidden(page, false);
   check('"hide hidden elements": out of sight again', !(await look(page, 'price')).shown);
   // a required field Gridbox finds empty on saving: shown with its control, folded and out of sight or not
-  await page.evaluate(() => document.querySelector('.blog-post-editor-options-group[data-field-key="price"]').classList.add('ba-alert-label'));
+  // (Gridbox 2: the class ba-alert-label; Gridbox 3: the field's alert shown, as its own check shows it)
+  const alert = (on) => page.evaluate(([on, group, three]) => {
+    const g = document.querySelector(group + '[data-field-key="price"]');
+    if (!three) g.classList.toggle('ba-alert-label', on);
+    else if (on) g.querySelector('.ba-field').insertAdjacentHTML('beforeend', '<div class="ba-alert-container ba-flex-center mt-test-alert"><i class="zmdi zmdi-alert-circle"></i></div>');
+    else g.querySelector('.mt-test-alert').remove();
+  }, [on, GROUP, THREE]);
+  await alert(true);
   check('a required field marked empty: shown with its control though folded', (await look(page, 'price')).shown && (await control(page, 'price')));
-  await page.evaluate(() => document.querySelector('.blog-post-editor-options-group[data-field-key="price"]').classList.remove('ba-alert-label'));
+  await alert(false);
   // folded with the keyboard out of sight: the focus to the next eye, not lost
-  await page.focus('.blog-post-editor-options-group[data-field-key="sku"] .mt-fold');
+  await page.focus(GROUP + '[data-field-key="sku"] .mt-fold');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(1500);
   const focus = await page.evaluate(() => { const a = document.activeElement; return a && a.classList.contains('mt-fold') && a.offsetParent !== null; });

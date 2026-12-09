@@ -17,6 +17,12 @@ const PLUGIN = "element = 'mertools' AND folder = 'system' AND type = 'plugin'";
 const params = sql(`SELECT params FROM #__extensions WHERE ${PLUGIN}`)[0][0];
 const PAGE = Number(sql("SELECT MIN(id) FROM #__gridbox_pages WHERE page_category <> 'trashed'")[0][0]);
 const BLOG_APP = Number(sql("SELECT id FROM #__gridbox_app WHERE type = 'blog' ORDER BY id LIMIT 1")[0][0]);
+// Gridbox 3: its window 1280 × 720 at this screen (970 × 600 in Gridbox 2), no full screen in its media manager,
+// the list of an app view=app
+const THREE = /^3/.test(sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache, '$.version')) FROM #__extensions WHERE element = 'com_gridbox' AND type = 'component'")[0][0]);
+const [GW, GH] = THREE ? [1280, 720] : [970, 600];
+// the corner dragged: as far as the screen (1440 × 900) leaves room beside Gridbox's window
+const [DX, DY] = THREE ? [60, 50] : [120, 100];
 const q = (s) => "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
 const setParams = (extra) => {
   const all = Object.assign({ consent_enabled: '1', dark_enabled: '1', media_resize: '1', media_drop: '1', dark_toggle: '1', dark_toggle_place: 'float', speed_cache: '0' }, extra);
@@ -81,10 +87,10 @@ run(async ({ login, editor }) => {
 
     check('the window: 8 handles on its edges and corners', await page.locator('#uploader-modal > .mt-rs').count() === 8);
     const r0 = await rect(page);
-    check('the window: Gridbox\'s size at first', near(r0.w, 970) && near(r0.h, 600), JSON.stringify(r0));
-    await drag(page, 'se', 120, 100);
+    check('the window: Gridbox\'s size at first', near(r0.w, GW) && near(r0.h, GH), JSON.stringify(r0));
+    await drag(page, 'se', DX, DY);
     const r1 = await rect(page);
-    check('corner dragged: wider and higher, the same place', near(r1.w, r0.w + 120) && near(r1.h, r0.h + 100) && near(r1.x, r0.x) && near(r1.y, r0.y), JSON.stringify([r0, r1]));
+    check('corner dragged: wider and higher, the same place', near(r1.w, r0.w + DX) && near(r1.h, r0.h + DY) && near(r1.x, r0.x) && near(r1.y, r0.y), JSON.stringify([r0, r1]));
     check('corner dragged: the frame of the window\'s height', near(r1.fh, r1.h), JSON.stringify(r1));
     await drag(page, 'w', -80, 0);
     const r2 = await rect(page);
@@ -108,9 +114,11 @@ run(async ({ login, editor }) => {
 
     // Gridbox's full screen, then back
     frame = page.frame({ name: 'uploader-iframe' });
+    if (THREE) {
+      check('full screen (none in Gridbox 3\'s media manager)', !(await frame.$('.media-fullscrean')));
+    } else {
     await frame.click('.media-fullscrean');
     await page.waitForTimeout(700);
-    const vp = page.viewportSize();
     const full = await rect(page);
     check('full screen: over the size chosen', full.w > vp.width * 0.95 && full.h > vp.height * 0.9, JSON.stringify(full));
     check('full screen: no handles', await page.locator('#uploader-modal > .mt-rs-se').isHidden());
@@ -118,6 +126,8 @@ run(async ({ login, editor }) => {
     await page.waitForTimeout(700);
     const back = await rect(page);
     check('out of full screen: the size chosen back', near(back.w, r4.w) && near(back.h, r4.h), JSON.stringify(back));
+    }
+    const vp = page.viewportSize();
 
     // a smaller screen: fitted into it, from the size chosen even where the browser keeps nothing
     await page.evaluate(() => localStorage.removeItem('mertools-media-size'));
@@ -134,7 +144,7 @@ run(async ({ login, editor }) => {
     await page.locator('#uploader-modal > .mt-rs-e').dblclick();
     await page.waitForTimeout(500);
     const def = await rect(page);
-    check('double click: Gridbox\'s 970 × 600 back', near(def.w, 970) && near(def.h, 600), JSON.stringify(def));
+    check(`double click: Gridbox's ${GW} × ${GH} back`, near(def.w, GW) && near(def.h, GH), JSON.stringify(def));
     check('double click: nothing kept', await page.evaluate(() => localStorage.getItem('mertools-media-size')) === null);
 
     // a browser that keeps nothing (storage refused): the size chosen still fitted to a smaller screen,
@@ -142,7 +152,7 @@ run(async ({ login, editor }) => {
     await page.evaluate(() => Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('denied', 'SecurityError'); } }));
     await drag(page, 'se', 150, 120);
     const b1 = await rect(page);
-    check('storage refused: the window still resized', near(b1.w, 970 + 150) && near(b1.h, 600 + 120), JSON.stringify(b1));
+    check('storage refused: the window still resized', near(b1.w, Math.min(GW + 150, 1440 - def.x)) && near(b1.h, Math.min(GH + 120, 900 - def.y)), JSON.stringify(b1));
     await page.evaluate(() => checkIframe($g('#uploader-modal'), 'uploader', null, true));
     await page.waitForTimeout(2500);
     check('storage refused, frame reloaded: the handles still 8', await page.locator('#uploader-modal > .mt-rs').count() === 8);
@@ -156,7 +166,7 @@ run(async ({ login, editor }) => {
     check('storage refused: the size chosen back on the larger screen', near(b3.w, b1.w) && near(b3.h, b1.h), JSON.stringify([b1, b3]));
 
     // the panel: an app's list
-    await admin.goto(ADMIN + 'index.php?option=com_gridbox&view=apps&id=' + BLOG_APP);
+    await admin.goto(ADMIN + 'index.php?option=com_gridbox&view=' + (THREE ? 'app' : 'apps') + '&id=' + BLOG_APP);
     await admin.evaluate(() => localStorage.removeItem('mertools-media-size'));
     await open(admin);
     check('panel: the handles there', await admin.locator('#uploader-modal > .mt-rs').count() === 8);

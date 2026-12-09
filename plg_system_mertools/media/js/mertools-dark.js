@@ -876,7 +876,8 @@
   }
 
   function hamburger(host) {
-    var sels = ['.open-menu', '.ba-hamburger-menu .open-menu', '[class*="hamburger"] > i', '.navbar-toggler'];
+    // Gridbox 3: .menu-mobile-btn-open
+    var sels = ['.open-menu', '.menu-mobile-btn-open', '.ba-hamburger-menu .open-menu', '[class*="hamburger"] > i', '.navbar-toggler'];
     for (var i = 0; i < sels.length; i++) {
       var h = host.querySelector(sels[i]);
       if (h && onScreen(h)) return h;

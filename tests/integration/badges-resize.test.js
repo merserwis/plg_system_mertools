@@ -30,11 +30,30 @@ const hadCopies = exists('media/mertools-originals');
 const setParams = (pairs) => sql(`UPDATE #__extensions SET params = JSON_SET(params, ${Object.entries(pairs).map(([k, v]) => `'$.${k}', '${v}'`).join(', ')}) WHERE ${PLUGIN}`);
 const state = () => JSON.parse(php(`$f = preg_grep('#/[0-9a-f]{32}\\.json$#', glob('${WWW}media/mertools-originals/*.json') ?: []); echo $f ? file_get_contents(reset($f)) : '{}';`) || '{}');
 
+const THREE = /^3/.test(sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache, '$.version')) FROM #__extensions WHERE element = 'com_gridbox' AND type = 'component'")[0][0]);
+// the item lists of an app: Gridbox 2 view=apps, Gridbox 3 view=app
+const APPS = THREE ? 'app' : 'apps';
 // a product with two badges of its own (no sale badge), in stock, with variations (the first is taken), and a category it is listed in
-const PRODUCT = Number(sql(`SELECT bm.product_id FROM #__gridbox_store_badges_map bm JOIN #__gridbox_pages p ON p.id = bm.product_id
-  JOIN #__gridbox_store_product_data d ON d.product_id = p.id
-  WHERE p.published = 1 AND p.intro_image <> '' AND d.stock = '' GROUP BY bm.product_id HAVING COUNT(*) = 2 AND MIN(bm.badge_id) > 1
-  ORDER BY EXISTS (SELECT 1 FROM #__gridbox_store_product_variations_map v WHERE v.product_id = bm.product_id) DESC, bm.product_id LIMIT 1`)[0][0]);
+const withBadges = (having) => Number((sql(`SELECT p.id FROM #__gridbox_pages p JOIN #__gridbox_app a ON a.id = p.app_id AND a.type = 'products'
+  JOIN #__gridbox_store_product_data d ON d.product_id = p.id LEFT JOIN #__gridbox_store_badges_map bm ON bm.product_id = p.id
+  WHERE p.published = 1 AND p.intro_image <> '' AND d.stock = '' GROUP BY p.id ${having}
+  ORDER BY EXISTS (SELECT 1 FROM #__gridbox_store_product_variations_map v WHERE v.product_id = p.id) DESC, p.id LIMIT 1`)[0] || [0])[0]);
+// none on the copy (the Gridbox 3 copy has no badge given): two badges given for the test to such a product, and to
+// a product of the category with the fewest products (its tile on the first page), taken out at the end
+const FIXTURE = withBadges('HAVING COUNT(bm.id) = 2 AND MIN(bm.badge_id) > 1') ? [] : sql("SELECT id FROM #__gridbox_store_badges WHERE type = '' ORDER BY id LIMIT 2").map((r) => Number(r[0]));
+const PRODUCT = FIXTURE.length ? withBadges('HAVING COUNT(bm.id) = 0') : withBadges('HAVING COUNT(bm.id) = 2 AND MIN(bm.badge_id) > 1');
+const TILED = FIXTURE.length ? sql(`SELECT p.id, p.app_id, p.page_category FROM #__gridbox_pages p JOIN #__gridbox_app a ON a.id = p.app_id AND a.type = 'products'
+  JOIN #__gridbox_store_product_data d ON d.product_id = p.id WHERE p.published = 1 AND p.page_category > 0 AND d.stock = '' AND p.id <> ${PRODUCT}
+    AND NOT EXISTS (SELECT 1 FROM #__gridbox_store_badges_map bm WHERE bm.product_id = p.id)
+  ORDER BY (SELECT COUNT(*) FROM #__gridbox_pages q WHERE q.page_category = p.page_category AND q.published = 1), p.id LIMIT 1`)[0].map(Number) : null;
+FIXTURE.forEach((badge, i) => [PRODUCT, TILED[0]].forEach((id) => sql(`INSERT INTO #__gridbox_store_badges_map (product_id, badge_id, order_list) VALUES (${id}, ${badge}, ${i})`)));
+// Gridbox 3 drops a product slideshow without pictures (the copy keeps none in its fields): one given for the test
+const SLIDES = THREE && !sql(`SELECT 1 FROM #__gridbox_page_fields WHERE page_id = ${PRODUCT} AND field_type IN ('product-slideshow', 'product-gallery') AND value NOT IN ('', '[]')`).length
+  && sql(`SELECT f.id, p.intro_image FROM #__gridbox_fields f JOIN #__gridbox_pages p ON p.app_id = f.app_id WHERE p.id = ${PRODUCT} AND f.field_type = 'product-slideshow' ORDER BY f.id LIMIT 1`)[0];
+if (SLIDES) {
+  sql(`INSERT INTO #__gridbox_page_fields (page_id, field_id, field_type, value) VALUES (${PRODUCT}, ${SLIDES[0]}, 'product-slideshow', '${JSON.stringify([{ img: SLIDES[1], alt: '' }]).replace(/'/g, "''")}')`);
+  SLIDES.push(Number(sql(`SELECT MAX(id) FROM #__gridbox_page_fields WHERE page_id = ${PRODUCT} AND field_id = ${SLIDES[0]}`)[0][0]));
+}
 // an option of it given a picture of its own for the test (put back at the end)
 const OPTION = (sql(`SELECT id, option_key, images FROM #__gridbox_store_product_variations_map WHERE product_id = ${PRODUCT} ORDER BY id LIMIT 1`)[0] || null);
 const BADGES = sql(`SELECT b.title, b.color FROM #__gridbox_store_badges_map bm JOIN #__gridbox_store_badges b ON b.id = bm.badge_id WHERE bm.product_id = ${PRODUCT} ORDER BY bm.order_list, bm.id`);
@@ -55,7 +74,7 @@ run(async ({ login }) => {
   page.on('dialog', (d) => d.accept());
 
   // ---------------------------------------------------------------- size on upload
-  await page.goto(ADMIN + 'index.php?option=com_gridbox&view=apps&id=' + BLOG_APP);
+  await page.goto(ADMIN + 'index.php?option=com_gridbox&view=' + APPS + '&id=' + BLOG_APP);
   const token = await page.evaluate(() => Joomla.getOptions('csrf.token'));
   const upload = (name, ref) => page.evaluate(async ({ b64, token, dir, name, ref }) => {
     const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -90,14 +109,14 @@ run(async ({ login }) => {
     && JSON.stringify((backups[file('media')] || {}).r) === '[1600,1000,400,250]' && !backups[file('blog')], JSON.stringify(backups));
 
   // the media manager opened in a page adds that page's address to its uploads
-  await page.goto(ADMIN + 'index.php?option=com_gridbox&view=apps&id=' + BLOG_APP);
+  await page.goto(ADMIN + 'index.php?option=com_gridbox&view=' + APPS + '&id=' + BLOG_APP);
   const action = await page.evaluate(() => new Promise((resolve) => {
     const f = document.createElement('iframe');
     f.src = 'index.php?option=com_gridbox&view=uploader&tmpl=component';
     f.onload = () => setTimeout(() => resolve(String(f.contentWindow.mediaManager && f.contentWindow.mediaManager.action)), 300);
     document.body.append(f);
   }));
-  check('media manager: its uploads say the page it is open in', action.includes('mt_ref=' + encodeURIComponent('/administrator/index.php?option=com_gridbox&view=apps&id=' + BLOG_APP)), action);
+  check('media manager: its uploads say the page it is open in', action.includes('mt_ref=' + encodeURIComponent('/administrator/index.php?option=com_gridbox&view=' + APPS + '&id=' + BLOG_APP)), action);
 
   // the panel: the frames, the copy list with the sizes, restore
   await page.goto(ADMIN + 'index.php?option=com_mertools&view=page&page=images&tab=compress_panel');
@@ -122,7 +141,8 @@ run(async ({ login }) => {
   guest.on('pageerror', (e) => { if (/mertools/i.test(String(e.stack))) check('no script error of MerTools on the site', false, e.message); });
   await guest.goto(URL_ + '/index.php?option=com_gridbox&view=page&id=' + PRODUCT, { waitUntil: 'load' });
   const onPage = await guest.evaluate(() => {
-    const w = document.querySelector('.slideshow-content > [data-mt-badges], .ba-gridbox-gallery-image > [data-mt-badges]');
+    // Gridbox 3: .ba-slideshow-wrapper and .ba-gallery-thumb
+    const w = document.querySelector(':is(.slideshow-content, .ba-slideshow-wrapper, .ba-gridbox-gallery-image, .ba-gallery-thumb) > [data-mt-badges]');
     if (!w) return null;
     const host = w.parentElement.getBoundingClientRect();
     const r = w.getBoundingClientRect();
@@ -155,14 +175,20 @@ run(async ({ login }) => {
     await guest.goto(URL_ + '/index.php?option=com_gridbox&view=page&id=' + PRODUCT, { waitUntil: 'load' });
     await guest.waitForTimeout(800);
     errors.length = 0;
-    const pick = guest.locator(`.ba-add-to-cart-variations li[data-value="${OPTION[1]}"]`).first();
-    await pick.evaluate((li) => li.closest('.ba-custom-select').querySelector('input[type="text"]').click());
-    await pick.click();
-    await guest.waitForFunction(() => /variant\.jpg/.test((document.querySelector('.ba-item-product-slideshow .slideshow-content') || {}).innerHTML || ''), null, { timeout: 15000 })
+    if (THREE) {
+      // Gridbox 3: a select (drop-down) or the values themselves (tag, colour, image, radio)
+      const select = await guest.$(`.ba-add-to-cart-variations select:has(option[value="${OPTION[1]}"])`);
+      await (select ? select.selectOption(OPTION[1]) : guest.click(`.ba-add-to-cart-variations [data-value="${OPTION[1]}"]`));
+    } else {
+      const pick = guest.locator(`.ba-add-to-cart-variations li[data-value="${OPTION[1]}"]`).first();
+      await pick.evaluate((li) => li.closest('.ba-custom-select').querySelector('input[type="text"]').click());
+      await pick.click();
+    }
+    await guest.waitForFunction(() => /variant\.jpg/.test((document.querySelector('.ba-item-product-slideshow :is(.slideshow-content, .ba-slideshow-wrapper)') || {}).innerHTML || ''), null, { timeout: 15000 })
       .catch(() => {});
     await guest.waitForTimeout(300);
     const swapped = await guest.evaluate(() => {
-      const box = document.querySelector('.ba-item-product-slideshow .slideshow-content');
+      const box = document.querySelector('.ba-item-product-slideshow :is(.slideshow-content, .ba-slideshow-wrapper)');
       const w = box && box.querySelector(':scope > [data-mt-badges]');
       let onTop = false;
       if (w) {
@@ -181,11 +207,12 @@ run(async ({ login }) => {
   await guest.screenshot({ path: '/tmp/mt-badges-product.png' });
 
   // ---------------------------------------------------------------- badges on the tiles of a category
-  const category = await guest.evaluate(() => (document.querySelector('.intro-post-category a') || {}).href || '');
+  const category = TILED ? URL_ + `/index.php?option=com_gridbox&view=blog&app=${TILED[1]}&id=${TILED[2]}`
+    : await guest.evaluate(() => (document.querySelector('.intro-post-category a, .ba-content-category a') || {}).href || '');
   const tile = async () => {
     await guest.goto(category, { waitUntil: 'load' });
     return guest.evaluate((titles) => {
-      const w = [...document.querySelectorAll('.ba-blog-post-badge-wrapper')].find((x) => x.textContent.includes(titles[0]));
+      const w = [...document.querySelectorAll('.ba-blog-post-badge-wrapper, .ba-content-badge-wrapper')].find((x) => x.textContent.includes(titles[0]));
       if (!w) return null;
       const host = w.parentElement.getBoundingClientRect();
       const r = w.getBoundingClientRect();
@@ -196,7 +223,9 @@ run(async ({ login }) => {
   check('category: the tile in the same look (bottom right, pill)', !!listed1 && listed1.right === 12 && parseFloat(listed1.radius) > 100, JSON.stringify(listed1) + ' ' + category);
   setParams({ badge_lists: '0' });
   const listed2 = await tile();
-  check('lists off: the tile as Gridbox draws it (top left, 20 px, 3 px corners)', !!listed2 && listed2.left === 20 && listed2.top === 20 && listed2.radius === '3px', JSON.stringify(listed2));
+  // Gridbox 3's content-list-ecommerce.css: 1rem from the corner, 0.25rem corners
+  const [gap, corner] = THREE ? [16, '4px'] : [20, '3px'];
+  check(`lists off: the tile as Gridbox draws it (top left, ${gap} px, ${corner} corners)`, !!listed2 && listed2.left === gap && listed2.top === gap && listed2.radius === corner, JSON.stringify(listed2));
 
   // ---------------------------------------------------------------- the preview of the settings
   await page.goto(ADMIN + 'index.php?option=com_mertools&view=page&page=badges');
@@ -219,6 +248,10 @@ run(async ({ login }) => {
 process.on('exit', () => {
   try {
     sql(`UPDATE #__extensions SET params = CONVERT(UNHEX('${Buffer.from(params, 'utf8').toString('hex')}') USING utf8mb4) WHERE ${PLUGIN}`);
+    FIXTURE.forEach((badge) => sql(`DELETE FROM #__gridbox_store_badges_map WHERE badge_id = ${badge} AND product_id IN (${PRODUCT}, ${TILED[0]})`));
+    if (SLIDES) {
+      sql(`DELETE FROM #__gridbox_page_fields WHERE id = ${SLIDES[2]}`);
+    }
     if (OPTION) {
       sql(`UPDATE #__gridbox_store_product_variations_map SET images = CONVERT(UNHEX('${Buffer.from(String(OPTION[2]), 'utf8').toString('hex')}') USING utf8mb4) WHERE id = ${OPTION[0]}`);
     }

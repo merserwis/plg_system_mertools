@@ -13,6 +13,9 @@
  * (orders_read_all) all the new ones of every page; Download PDF Gridbox's PDF of each order ticked (its
  * own layout=pdf, as the button of an order), one order as its PDF, more in one ZIP made here.
  * Opened from an order, the window is Gridbox's as before.
+ * Gridbox 3 has no window of a status for the list (only an order's own): MerTools makes one of its window
+ * of a comment, with a list of the statuses; its change of a status takes no comment, written apart into
+ * the history (orders.updateStatusHistory), as its window of an order does.
  */
 (() => {
   'use strict';
@@ -30,11 +33,36 @@
   };
   // Gridbox's $g is set only on DOMContentLoaded, after this script: the same jQuery
   const $ = (el) => (window.$g || window.jQuery)(el);
-  const modal = () => document.getElementById('orders-status-modal');
+  // Gridbox 2's window of a status; in Gridbox 3 MerTools' own, made of Gridbox's window of a comment
+  const three = !document.getElementById('orders-status-modal');
+  let own = null;
+  const modal = () => {
+    if (!three) return document.getElementById('orders-status-modal');
+    const comment = document.getElementById('add-comment-dialog');
+    if (own || !comment || !window.app.statuses) return own;
+    own = comment.cloneNode(true);
+    own.id = 'mt-orders-bulk-modal';
+    own.querySelector('.modal-header h3').textContent = T.BUTTON || 'Status';
+    const apply = own.querySelector('.modal-footer .ba-btn-primary');
+    apply.classList.remove('active-button');
+    apply.classList.add('apply-order-status');
+    const select = document.createElement('select');
+    select.className = 'mt-orders-bulk-status';
+    select.style.cssText = 'width:100%;margin:0 0 16px';
+    select.append(new Option('—', ''));
+    Object.keys(window.app.statuses).forEach((k) => select.append(new Option(window.app.statuses[k].title, k)));
+    // its name as in the window of an order
+    const name = document.querySelector('#view-order-modal select[data-key="status"]');
+    if (name && name.previousElementSibling) select.setAttribute('aria-label', name.previousElementSibling.textContent.trim());
+    own.querySelector('.modal-body').prepend(select);
+    select.addEventListener('change', () => ready(own));
+    document.body.append(own);
+    return own;
+  };
   const ticked = () => [...form.querySelectorAll('input[name="cid[]"]:checked')].map((c) => c.value).filter((v) => /^\d+$/.test(v));
   const unread = (id) => !!document.querySelector('tr.unread-order[data-id="' + id + '"]');
   const statusOf = (m) => {
-    const v = (m.querySelector('.orders-status-select input[type="hidden"]') || {}).value;
+    const v = (m.querySelector('.orders-status-select input[type="hidden"], select.mt-orders-bulk-status') || {}).value;
     return v && window.app.statuses && window.app.statuses[v] ? v : '';
   };
   const readBox = (m) => m.querySelector('#mt-orders-bulk-read');
@@ -184,6 +212,8 @@
       nav.querySelectorAll('li').forEach((li, i) => li.classList.toggle('active', i === 0));
     }
     m.querySelectorAll('.tab-content > .tab-pane').forEach((p) => p.classList.toggle('active', p.id === 'change-order-status'));
+    const mine = m.querySelector('select.mt-orders-bulk-status');
+    if (mine) mine.value = '';
     const select = m.querySelector('.orders-status-select');
     if (select) {
       select.querySelector('input[type="hidden"]').value = '';
@@ -213,6 +243,11 @@
     if (m && m.dataset.mtBulk && e.target.closest && e.target.closest('.edit-order-status')) bulk(m, null);
   }, true);
 
+  // Gridbox's message of work going on: Gridbox 2's Notice is a class of its script (not on window), Gridbox 3's app.Notice
+  const hideLoading = () => {
+    if (typeof Notice === 'function' && Notice.hideNotification) Notice.hideNotification(); // eslint-disable-line no-undef
+    else if (window.app.Notice && window.app.Notice.hideNotification) window.app.Notice.hideNotification();
+  };
   let running = false;
   // leaving the page while orders are still being changed leaves the rest unchanged: the browser asks first
   const stay = (e) => { e.preventDefault(); e.returnValue = ''; };
@@ -247,6 +282,11 @@
           const answer = JSON.parse(await window.app.fetch('index.php?option=com_gridbox&task=orders.updateStatus', data));
           // Gridbox answers {}; MerTools' refusal of a change without e-mails {success: false}
           ok = answer !== null && answer.success !== false;
+          // Gridbox 3: the history (with the comment) apart; the status is changed already, so a failure here
+          // is not one of the order (shortcut: a comment lost to it is not named, name it if it ever happens)
+          if (ok && three) {
+            await window.app.fetch('index.php?option=com_gridbox&task=orders.updateStatusHistory', { id: ids[i], status: status, comment: comment }).catch(() => null);
+          }
         } catch (err) {
           ok = false;
         }
@@ -268,6 +308,13 @@
           const t = cell.querySelector('.order-status-title');
           if (t) t.textContent = s.title;
         });
+        // Gridbox 3's cell, as its window of an order sets it
+        document.querySelectorAll('tr[data-id="' + ids[i] + '"] .status-td').forEach((cell) => {
+          const dot = cell.querySelector('.ba-order-status-color');
+          if (dot) dot.style.color = s.color;
+          const t = cell.querySelector('.ba-order-status-title');
+          if (t) t.textContent = s.title;
+        });
       }
       tick(form.querySelector('tr[data-id="' + ids[i] + '"]'), false);
     }
@@ -275,8 +322,7 @@
     refresh();
     $(m).modal('hide');
     bulk(m, null);
-    // Gridbox's Notice is a class of its script (not on window)
-    if (typeof Notice === 'function' && Notice.hideNotification) Notice.hideNotification(); // eslint-disable-line no-undef
+    hideLoading();
     const numbers = (list) => list.map((id) => {
       const td = document.querySelector('tr[data-id="' + id + '"] .order-number-td');
       return td ? td.textContent.trim() : '#' + id;
@@ -332,7 +378,7 @@
     } catch (err) {
       done = null;
     }
-    if (typeof Notice === 'function' && Notice.hideNotification) Notice.hideNotification(); // eslint-disable-line no-undef
+    hideLoading();
     if (done) {
       done.forEach((id) => {
         const tr = form.querySelector('tr[data-id="' + id + '"]');
@@ -363,7 +409,7 @@
     } catch (err) {
       count = null;
     }
-    if (typeof Notice === 'function' && Notice.hideNotification) Notice.hideNotification(); // eslint-disable-line no-undef
+    hideLoading();
     if (count !== null) {
       form.querySelectorAll('tr.unread-order[data-id]').forEach((tr) => tr.classList.remove('unread-order'));
       if (count) bump(-count);
@@ -462,7 +508,7 @@
         failed.push(ids[i]);
       }
     }
-    if (typeof Notice === 'function' && Notice.hideNotification) Notice.hideNotification(); // eslint-disable-line no-undef
+    hideLoading();
     if (files.length === 1) save(new Blob([files[0][1]], { type: 'application/pdf' }), files[0][0]);
     else if (files.length) save(zip(files), 'orders-' + new Date().toISOString().slice(0, 10) + '.zip');
     window.removeEventListener('beforeunload', stay);

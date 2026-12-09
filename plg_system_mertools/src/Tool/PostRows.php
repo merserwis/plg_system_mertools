@@ -72,8 +72,10 @@ if(!hook()){var late=function(){if(hook()&&a.reloadSlideSet)all()};d.addEventLis
     public static function apply(string $html, string $nonce = ''): string
     {
         $attr = $nonce === '' ? '' : ' nonce="' . htmlspecialchars($nonce, ENT_QUOTES) . '"';
-        if (!self::wanted($html) || str_contains($html, 'a.mtRows')
-            || !preg_match('#<script\b[^>]*\bsrc="[^"]*templates/gridbox/js/gridbox\.js[^"]*"[^>]*>\s*</script>#i', $html, $m, PREG_OFFSET_CAPTURE)) {
+        // shortcut: Gridbox 3's post sliders are its new carousel (.ba-content-wrapper in .ba-carousel-track, no .slideshow-content
+        // of li.item), which this script cannot group: left as Gridbox makes them; port the grouping if rows are wanted on Gridbox 3
+        if (!self::wanted($html) || str_contains($html, 'a.mtRows') || str_contains($html, 'ba-carousel-track')
+            || !preg_match(Speedup::GRIDBOX_JS, $html, $m, PREG_OFFSET_CAPTURE)) {
             return $html;
         }
         $html = substr_replace($html, '<script' . $attr . '>' . self::JS . '</script>', $m[0][1] + \strlen($m[0][0]), 0);

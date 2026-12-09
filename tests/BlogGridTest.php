@@ -26,7 +26,9 @@ $check('enabled: off', BlogGrid::enabled(new Registry(['blog_grid' => '0'])), fa
 $css = BlogGrid::css();
 $check('css: rows get the height of the highest post', str_contains($css, 'grid-auto-rows:auto!important'), true);
 $check('css: the span of the script is overruled', str_contains($css, 'grid-row-end:auto!important'), true);
-$check('css: only the Blog posts element', substr_count($css, '.ba-item-blog-posts .ba-blog-posts-wrapper.ba-masonry-layout') === substr_count($css, '{'), true);
+$check('css: only the Blog posts element (Gridbox 2 and 3)', substr_count($css, '.ba-item-blog-posts .ba-blog-posts-wrapper.ba-masonry-layout')
+    + substr_count($css, '.ba-item-category-list .ba-content-list.ba-layout-masonry') === substr_count($css, '{'), true);
+$check('css G3: the masonry of .ba-content-list overruled', str_contains($css, '.ba-item-category-list .ba-content-list.ba-layout-masonry>.ba-content-wrapper{grid-row-end:auto!important'), true);
 $check('css: braces balance', substr_count($css, '{') === substr_count($css, '}'), true);
 
 exit($fail ? 1 : 0);

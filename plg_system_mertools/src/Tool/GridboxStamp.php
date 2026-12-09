@@ -41,6 +41,14 @@ final class GridboxStamp
         return ['version' => $m[1], 'stamp' => base_convert((string) $time, 10, 36)];
     }
 
+    /** Is the installed Gridbox 3 or later (its own names of views, tasks and models in the administrator)? */
+    public static function three(): bool
+    {
+        static $three = null;
+
+        return $three ??= \defined('JPATH_ADMINISTRATOR') && version_compare(self::installed(JPATH_ADMINISTRATOR)['version'] ?? '0', '3', '>=');
+    }
+
     /**
      * The page with Gridbox's addresses and its gridboxVersion carrying the stamp; the page as it was
      * when a pattern cannot finish (PCRE's limits).

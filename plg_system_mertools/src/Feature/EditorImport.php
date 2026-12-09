@@ -83,13 +83,14 @@ final class EditorImport extends Feature
         $app   = $this->plugin->app();
         $input = $app->getInput();
         $id    = $input->getInt('id', 0);
-        if (!$this->enabled() || $input->getCmd('option') !== 'com_gridbox' || $input->getCmd('view') !== 'apps' || $id <= 0
+        if (!$this->enabled() || $input->getCmd('option') !== 'com_gridbox' || !\in_array($input->getCmd('view'), ['apps', 'app'], true) || $id <= 0
             || $input->getCmd('format', 'html') !== 'html') {
             return;
         }
         $body = (string) $app->getBody();
         $user = $app->getIdentity();
-        if (!$user || $user->guest || !str_contains($body, 'data-key="csv-import-options"')) {
+        // the import of a CSV: Gridbox 2's options, Gridbox 3's window (the list of an app only: the orders have one too)
+        if (!$user || $user->guest || (!str_contains($body, 'data-key="csv-import-options"') && !str_contains($body, 'id="import-csv-modal"'))) {
             return;
         }
         $this->plugin->loadLanguage();

@@ -21,9 +21,9 @@ const q = (s) => "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "
 const setParams = (pairs) => sql(`UPDATE #__extensions SET params = JSON_SET(params, ${Object.entries(Object.assign({
   consent_enabled: '1', consent_version: '', consent_levels: ['functionality', 'tracking', 'targeting'], speed_cache: '0', speed_video: '1', speed_video_delay: '3',
   consent_video_bg: '1', consent_maps: '1' }, pairs)).map(([k, v]) => `'$.${k}', ${Array.isArray(v) ? 'JSON_ARRAY(' + v.map(q).join(', ') + ')' : q(v)}`).join(', ')}) WHERE ${PLUGIN}`);
-// a published page whose section has a YouTube film as its background
+// a published page whose section has a YouTube film as its background (JSON with or without spaces: Gridbox 3 saves it without)
 const ID = Number(sql(`SELECT id FROM #__gridbox_pages WHERE published = 1 AND page_category <> 'trashed'
-  AND style LIKE '%"background": {"type": "video"%' AND style LIKE '%"video": {"type": "youtube", "id": "___________"%' ORDER BY id DESC LIMIT 1`)[0][0]);
+  AND REPLACE(style, ' ', '') LIKE '%"background":{"type":"video"%' AND REPLACE(style, ' ', '') LIKE '%"video":{"type":"youtube","id":"___________"%' ORDER BY id DESC LIMIT 1`)[0][0]);
 const PAGE = URL_ + '/index.php?option=com_gridbox&view=page&id=' + ID;
 const html = sql(`SELECT params FROM #__gridbox_pages WHERE id = ${ID}`)[0][0];
 const MAP = '<div id="mt-map-test"><iframe src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2442.577361138883!2d20.99977052143!3d52.2!2m3!1f0!2f0!3f0'

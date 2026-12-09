@@ -53,7 +53,7 @@
   // (the styles and scripts Gridbox writes into the page are made from the settings of the elements,
   // compared on their own: the first step of the history may be taken before they are written)
   // (the bar of the post editor holds MerTools' own buttons, put in after the first step)
-  const CHROME = '.ba-edit-item, .ba-box-model, .sortable-placeholder, .sortable-backdrop, .blog-post-editor-header-panel, [class^="mt-"], [class*=" mt-"], '
+  const CHROME = '.ba-edit-item, .ba-box-model, .sortable-placeholder, .sortable-backdrop, .blog-post-editor-header-panel, '
     + '.cke_reset_all, .cke_panel, meta[http-equiv], style, script';
   const LIVE = ['.ba-item-search-result .ba-blog-posts-wrapper', '.ba-item-search-result .ba-blog-posts-pagination-wrapper',
     '.ba-item-store-search-result .ba-blog-posts-wrapper', '.ba-item-store-search-result .ba-blog-posts-pagination-wrapper',
@@ -62,7 +62,15 @@
     '.ba-item-recently-viewed-products .slideshow-content', '.ba-item-related-posts .ba-blog-posts-wrapper', '.ba-item-tags .ba-button-wrapper',
     '.ba-item-author .ba-posts-author-wrapper', '.ba-item-recent-comments .ba-blog-posts-wrapper', '.ba-item-recent-reviews .ba-blog-posts-wrapper',
     '.ba-item-fields-filter .ba-fields-filter-wrapper', '.ba-item-blog-posts .ba-blog-posts-wrapper', '.ba-item-blog-posts .ba-blog-posts-pagination-wrapper',
-    '.ba-countdown .countdown-time', '.ba-weather', '.progress-bar-number', '.progress-pie-number'].join(', ');
+    '.ba-countdown .countdown-time', '.ba-weather', '.progress-bar-number', '.progress-pie-number',
+    // the player of a video background, made from its settings once the page is shown (YouTube's frame in place of its div)
+    '.ba-video-background',
+    // Gridbox 3's names of the same lists (its gridboxSave clearBlogPluginsContent)
+    '.ba-item-search-result .ba-content-list', '.ba-item-search-result .ba-content-pagination', '.ba-item-store-search-result .ba-content-list',
+    '.ba-item-store-search-result .ba-content-pagination', '.ba-item-post-navigation .ba-content-list', '.ba-item-post-tags .ba-tags-wrapper',
+    '.ba-item-recent-posts .ba-content-list', '.ba-item-recent-posts-slider .ba-carousel-track', '.ba-item-related-posts-slider .ba-carousel-track',
+    '.ba-item-recently-viewed-products .ba-carousel-track', '.ba-item-related-posts .ba-content-list', '.ba-item-tags .ba-tags-wrapper',
+    '.ba-item-recent-comments .ba-content-list', '.ba-item-recent-reviews .ba-content-list'].join(', ');
   const TRANSIENT = /^(?:active|visible|animated|hidden|not-default-header|visible-sticky-header|ba-(?:next|prev|left|right)|burns-out|(?:left|right|prev|next)-animation|slideset-loaded|first-load-slideshow|ba-masonry-image-loaded|page-structure-item-active|visible-lightbox|visible-menu|hide-menu|(?:column|row)-with-menu|ba-visible-menu-backdrop|backside-fliped|flipbox-animation-started|visible-scroll-to-top|visible-section|(?:ba-)?lightbox-open|search-open|ba-opened-menu)$/;
   const TEXT = '.content-text, .headline-wrapper';
   const pageOf = (content) => {
@@ -70,11 +78,17 @@
     if (typeof content.cloneNode !== 'function') return String(content.innerHTML || '');
     const copy = content.cloneNode(true);
     copy.querySelectorAll(CHROME).forEach((n) => n.remove());
+    // MerTools' own elements (mt-…), not a page's spacing classes of Bootstrap's kind (mt-4, mt-md-2, mt-auto)
+    copy.querySelectorAll('[class*="mt-"]').forEach((n) => {
+      if ([...n.classList].some((c) => c.startsWith('mt-') && !/^mt-(?:(?:sm|md|lg|xl|xxl)-)?(?:n?\d|auto$)/.test(c))) n.remove();
+    });
     copy.querySelectorAll(LIVE).forEach((n) => { n.textContent = ''; });
     // a text as Gridbox saves it: its content only, without the marks of the text editor on it (focus…)
     copy.querySelectorAll('.ba-item-text > .content-text').forEach((n) => {
       [...n.attributes].forEach((a) => n.removeAttribute(a.name));
       n.className = 'content-text';
+      // the space between its blocks is not shown (Gridbox 3 writes a text again without its line breaks)
+      n.innerHTML = n.innerHTML.replace(/\s*(<\/?(?:p|h[1-6]|div|ul|ol|li|blockquote|pre|table|thead|tbody|tr|td|th|hr|br)\b[^>]*>)\s*/gi, '$1').trim();
     });
     // the styles and classes of the page's scripts, not those inside a text (its colours, its marks: content)
     const own = (n) => !n.parentElement || !n.parentElement.closest(TEXT);
@@ -82,7 +96,8 @@
     copy.querySelectorAll('[class]').forEach((n) => {
       if (!own(n)) return;
       // Gridbox's scripts put a class back at the end: the order of the classes is no change
-      const keep = [...n.classList].filter((c) => !TRANSIENT.test(c)).sort().join(' ');
+      // (Gridbox 3 marks an element animated on the screen with the name of its effect, data-effect)
+      const keep = [...n.classList].filter((c) => !TRANSIENT.test(c) && c !== n.getAttribute('data-effect')).sort().join(' ');
       if (keep === '') n.removeAttribute('class'); else if (n.getAttribute('class') !== keep) n.setAttribute('class', keep);
     });
 
@@ -112,6 +127,18 @@
       return String(Math.random());
     }
   };
+  // the settings both have are the same (lists as long); either may have more or fewer
+  const agree = (a, b) => (Array.isArray(a) ? Array.isArray(b) && a.length === b.length && a.every((v, i) => agree(v, b[i]))
+    : a !== null && typeof a === 'object' ? b !== null && typeof b === 'object' && Object.keys(a).every((k) => !(k in b) || agree(a[k], b[k])) : a === b);
+  // the same page, its settings only filled in or tidied (Gridbox 3 adds the defaults of an element's settings when it
+  // is chosen, and drops some it does not use); a value changed is a change
+  const filledIn = (a, b) => {
+    try {
+      return pageOf(a.content) === pageOf(b.content) && agree(settings(a.items || null), settings(b.items || null));
+    } catch (e) {
+      return false;
+    }
+  };
   const current = () => (Array.isArray(app.history) && app.hIndex > 0 ? app.history[app.hIndex - 1] || null : null);
   // Gridbox adds steps that change nothing (a click on an element, Ctrl+S in a text): only another page is a change
   const history = () => {
@@ -132,6 +159,13 @@
       savedPrint = null;
     }
     stepDiffers = entry !== savedStep && print(entry) !== (savedPrint ??= print(savedStep));
+    // settings filled in with nothing typed or chosen (nor clicked in the panels) since the save, as Gridbox 3 does
+    // for an element chosen in the page: still the page the save kept
+    if (stepDiffers && gen === savedGen && filledIn(savedStep, entry)) {
+      savedStep = entry;
+      savedPrint = null;
+      stepDiffers = false;
+    }
     paint();
   };
 
@@ -198,8 +232,10 @@
     if (!counted(el, canvas) || (canvas && el.closest(NOTED_TEXT))) return;
     touch(el);
   };
+  // Gridbox 3 copies the text editor (TinyMCE) of an app's field into its textarea, with an input event of its own, on an edit only
+  const synced = (e) => !!e.target && !!e.target.matches && e.target.matches('.item-submission-form-wrapper textarea.has-text-editor');
   const typed = (canvas) => (e) => {
-    const el = e.isTrusted ? fieldOf(e.target) : null;
+    const el = e.isTrusted || synced(e) ? fieldOf(e.target) : null;
     if (!counted(el, canvas)) return;
     gen++;
     if (canvas && el.closest(NOTED_TEXT)) {
@@ -231,7 +267,10 @@
     doc.addEventListener('wheel', used, { capture: true, passive: true });
     doc.addEventListener('keydown', (e) => { acted(); onBefore(e); }, { capture: true, passive: true });
     doc.addEventListener('touchstart', acted, { capture: true, passive: true });
-    doc.addEventListener('mousedown', (e) => { acted(); pressed = true; onBefore(e); }, { capture: true, passive: true });
+    // a click in the panels may choose a setting with no input event (a colour of the palette): something chosen;
+    // not one on a panel's header (Gridbox 3's panel of an element opens over the page: moved, closed)
+    const chose = (e) => !canvas && e.isTrusted && !(e.target.closest && e.target.closest('.panel-header'));
+    doc.addEventListener('mousedown', (e) => { acted(); pressed = true; if (chose(e)) gen++; onBefore(e); }, { capture: true, passive: true });
     doc.addEventListener('mouseup', () => { used(); pressed = false; }, { capture: true, passive: true });
   };
   watch(document, false);

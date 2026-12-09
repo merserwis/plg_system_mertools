@@ -23,14 +23,32 @@ const { ADMIN, C, check, sql, run, install } = require('./lib');
 const PLUGIN = "element = 'mertools' AND folder = 'system' AND type = 'plugin'";
 const params = sql(`SELECT params FROM #__extensions WHERE ${PLUGIN}`)[0][0];
 const TAG = 'MTBULK';
+// Gridbox 2: its window of a status (#orders-status-modal, its list of statuses), its list by date, the status of an
+// order's e-mail in the store's settings; Gridbox 3: MerTools' own window made of Gridbox's window of a comment
+// (#mt-orders-bulk-modal, a select of the statuses), its list by order number, its e-mails in a table of their own
+const THREE = /^3/.test(sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache, '$.version')) FROM #__extensions WHERE element = 'com_gridbox' AND type = 'component'")[0][0]);
+const NUM = (THREE ? 'ZZ' : '#') + TAG; // at the top of the list Gridbox opens with
+const FILE = NUM.replace('#', ''); // the name of an order's PDF
+const choose = async (pg, value) => {
+  if (THREE) { await pg.selectOption('#mt-orders-bulk-modal select.mt-orders-bulk-status', value); return; }
+  await pg.click(':is(#orders-status-modal, #mt-orders-bulk-modal) .orders-status-select input[type="text"]');
+  await pg.click(`:is(#orders-status-modal, #mt-orders-bulk-modal) .orders-status-select li[data-value="${value}"]`);
+};
+// the store's e-mails of New (Gridbox 3), to the shop and to the customer: as they were afterwards. Gridbox 3 sends
+// one only with a sender and the shop's addresses set (none on this copy), and a delayed one is only queued
+const NOTES = THREE ? sql("SELECT id, delay, options, recipient FROM #__gridbox_store_email_notifications WHERE status = 'new' AND app_type = 'store' ORDER BY id") : [];
+const NOTE = NOTES.find((n) => n[3] === 'customer');
+const unNote = () => NOTES.forEach((n) => sql(`UPDATE #__gridbox_store_email_notifications SET delay = ${Number(n[1])},
+  options = CONVERT(UNHEX('${Buffer.from(n[2], 'utf8').toString('hex')}') USING utf8mb4) WHERE id = ${n[0]}`));
 
 const cleanup = () => {
-  const ids = sql(`SELECT id FROM #__gridbox_store_orders WHERE order_number LIKE '#${TAG}%'`).map((r) => r[0]);
+  const ids = sql(`SELECT id FROM #__gridbox_store_orders WHERE order_number LIKE '${NUM}%'`).map((r) => r[0]);
   if (!ids.length) return;
   const list = ids.join(',');
   sql(`DELETE FROM #__gridbox_store_orders_status_history WHERE order_id IN (${list})`);
   sql(`DELETE FROM #__gridbox_email_delay WHERE order_id IN (${list})`);
   sql(`DELETE FROM #__gridbox_store_order_customer_info WHERE order_id IN (${list})`);
+  if (THREE) sql(`DELETE FROM #__gridbox_store_order_products WHERE order_id IN (${list})`);
   sql(`DELETE FROM #__gridbox_store_orders WHERE id IN (${list})`);
 };
 
@@ -57,10 +75,13 @@ run(async ({ login, uid }) => {
     for (let i = 1; i <= 3; i++) {
       // the newest orders: at the top of the list Gridbox opens with (by date, newest first)
       sql(`INSERT INTO #__gridbox_store_orders (date, status, published, unread, order_number, subtotal, tax, total, currency_symbol, currency_position, params, tax_mode)
-        VALUES (DATE_ADD(NOW(), INTERVAL ${i} MINUTE), 'new', 1, 1, '#${TAG}${i}', '100', '23', '123', 'zł', 'right-currency-position', '{}', 'excl')`);
-      const id = sql(`SELECT id FROM #__gridbox_store_orders WHERE order_number = '#${TAG}${i}'`)[0][0];
+        VALUES (DATE_ADD(NOW(), INTERVAL ${i} MINUTE), 'new', 1, 1, '${NUM}${i}', '100', '23', '123', 'zł', 'right-currency-position', '{}', 'excl')`);
+      const id = sql(`SELECT id FROM #__gridbox_store_orders WHERE order_number = '${NUM}${i}'`)[0][0];
       ids.push(id);
       sql(`INSERT INTO #__gridbox_store_order_customer_info (order_id, title, type, value, options, order_list) VALUES (${id}, 'E-mail', 'email', 'mt${i}@example.invalid', '{}', 1)`);
+      // (Gridbox 3 sends no e-mail of a status for an order of bookings only, and so for one without products)
+      if (THREE) sql(`INSERT INTO #__gridbox_store_order_products (order_id, title, image, product_id, variation, quantity, price, sale_price, sku, tax, tax_title, tax_rate, net_price, extra_options, product_type, product_token, renew_id, plan_key, upgrade_id, upgrade_price)
+        VALUES (${id}, 'MT product', '', 0, '', 1, '100', '', '', '', '', '', '', '{}', '', '', 0, '', 0, '')`);
     }
     const [a, b, c] = ids;
     sql(`UPDATE #__extensions SET params = JSON_SET(params, '$.orders_bulk_status', '1') WHERE ${PLUGIN}`);
@@ -82,29 +103,29 @@ run(async ({ login, uid }) => {
     await page.waitForTimeout(100);
     check('…enabled with orders ticked', !(await button.evaluate((el) => el.classList.contains('disabled'))));
     await button.click();
-    await page.waitForSelector('#orders-status-modal.in, #orders-status-modal[style*="block"]', { timeout: 5000 });
+    await page.waitForSelector('#orders-status-modal.in, #orders-status-modal[style*="block"], #mt-orders-bulk-modal.in', { timeout: 5000 });
     const shown = await page.evaluate(() => {
-      const m = document.getElementById('orders-status-modal');
-      return { title: (m.querySelector('.mt-orders-bulk-title') || {}).textContent || '', nav: getComputedStyle(m.querySelector('.nav-tabs')).display,
-        status: m.querySelector('.orders-status-select input[type="hidden"]').value };
+      const m = document.querySelector('#orders-status-modal, #mt-orders-bulk-modal');
+      const nav = m.querySelector('.nav-tabs');
+      return { title: (m.querySelector('.mt-orders-bulk-title') || {}).textContent || '', nav: nav ? getComputedStyle(nav).display : 'none',
+        status: m.querySelector('.orders-status-select input[type="hidden"], select.mt-orders-bulk-status').value };
     });
     check('Gridbox\'s window for the two orders ticked', /\b2\b/.test(shown.title) && shown.nav === 'none' && shown.status === '', JSON.stringify(shown));
-    const box = '#orders-status-modal #mt-orders-bulk-read';
+    const box = ':is(#orders-status-modal, #mt-orders-bulk-modal) #mt-orders-bulk-read';
     check('…Mark as read, ticked', await page.locator(box).isChecked());
     const seen = await page.evaluate(() => {
       const r = document.querySelector('label[for="mt-orders-bulk-read"]').getBoundingClientRect();
-      const body = document.querySelector('#orders-status-modal .modal-footer').getBoundingClientRect();
+      const body = document.querySelector(':is(#orders-status-modal, #mt-orders-bulk-modal) .modal-footer').getBoundingClientRect();
       return r.height > 0 && r.bottom <= body.top;
     });
     check('…seen above the buttons without scrolling', seen);
-    await page.click('#orders-status-modal .orders-status-select input[type="text"]');
-    await page.click('#orders-status-modal .orders-status-select li[data-value="completed"]');
-    await page.fill('#orders-status-modal textarea', 'MerTools bulk test');
+    await choose(page, 'completed');
+    await page.fill(':is(#orders-status-modal, #mt-orders-bulk-modal) textarea', 'MerTools bulk test');
     if (process.env.MT_SHOT) await page.screenshot({ path: process.env.MT_SHOT });
     const posts = [];
-    page.on('request', (r) => { if (/task=orders\.updateStatus/.test(r.url())) posts.push(r.postData() || ''); });
-    await page.click('#orders-status-modal .apply-order-status');
-    await page.waitForFunction(() => !document.getElementById('orders-status-modal').dataset.mtBulk, null, { timeout: 30000 });
+    page.on('request', (r) => { if (/task=orders\.updateStatus(&|$)/.test(r.url())) posts.push(r.postData() || ''); });
+    await page.click(':is(#orders-status-modal, #mt-orders-bulk-modal) .apply-order-status');
+    await page.waitForFunction(() => !document.querySelector('#orders-status-modal, #mt-orders-bulk-modal').dataset.mtBulk, null, { timeout: 30000 });
     await page.waitForTimeout(800);
     check('one request of Gridbox per order', posts.length === 2, String(posts.length));
     const rows = sql(`SELECT id, status FROM #__gridbox_store_orders WHERE id IN (${ids.join(',')}) ORDER BY id`);
@@ -114,7 +135,7 @@ run(async ({ login, uid }) => {
     const hist = sql(`SELECT order_id, status, comment, user_id FROM #__gridbox_store_orders_status_history WHERE order_id IN (${ids.join(',')}) ORDER BY order_id`);
     check('their status history: the status, the comment, the user',
       hist.length === 2 && hist.every((h) => h[1] === 'completed' && h[2] === 'MerTools bulk test' && Number(h[3]) === uid), JSON.stringify(hist));
-    const cells = await page.evaluate((list) => list.map((id) => document.querySelector(`tr[data-id="${id}"] .order-status-title`).textContent.trim()), ids);
+    const cells = await page.evaluate((list) => list.map((id) => document.querySelector(`tr[data-id="${id}"] :is(.order-status-title, .ba-order-status-title)`).textContent.trim()), ids);
     const titles = await page.evaluate(() => [app.statuses.completed.title, app.statuses.new.title]);
     check('the list shows the new status', cells[0] === titles[0] && cells[1] === titles[0] && cells[2] === titles[1], JSON.stringify(cells));
     check('…and nothing ticked any more', await page.evaluate(() => document.querySelectorAll('#adminForm input[name="cid[]"]:checked').length) === 0);
@@ -128,6 +149,13 @@ run(async ({ login, uid }) => {
 
     // an order's own window: Gridbox's (one order, its history)
     await page.click(`tr[data-id="${c}"] .order-number-td`);
+    if (THREE) {
+      await page.waitForSelector('#view-order-modal select[data-key="status"]', { state: 'visible', timeout: 15000 });
+      await page.waitForTimeout(500);
+      const own = await page.evaluate(() => ({ bulk: !!document.querySelector('#view-order-modal .mt-orders-bulk-title, #view-order-modal #mt-orders-bulk-read'),
+        shown: !!document.querySelector('#mt-orders-bulk-modal.in'), status: document.querySelector('#view-order-modal select[data-key="status"]').value }));
+      check('an order\'s own window: Gridbox\'s', !own.bulk && !own.shown && own.status === 'new', JSON.stringify(own));
+    } else {
     await page.waitForSelector('.edit-order-status', { state: 'visible', timeout: 15000 });
     await page.click('.edit-order-status');
     await page.waitForFunction(() => document.getElementById('orders-status-modal').getAttribute('data-id'), null, { timeout: 10000 });
@@ -137,7 +165,8 @@ run(async ({ login, uid }) => {
       return { bulk: m.dataset.mtBulk || '', title: !!m.querySelector('.mt-orders-bulk-title'), nav: getComputedStyle(m.querySelector('.nav-tabs')).display, id: m.getAttribute('data-id') };
     });
     check('an order\'s own window: Gridbox\'s', !own.bulk && !own.title && own.nav !== 'none' && own.id === String(c), JSON.stringify(own));
-    check('…without Mark as read', await page.locator(box).count() === 0);
+    }
+    check('…without Mark as read', await page.locator(box).count() === 0 && await page.locator('#view-order-modal #mt-orders-bulk-read').count() === 0);
 
     // Mark as read alone: no status, the status and its history unchanged; with the box unticked, no Apply
     sql(`UPDATE #__gridbox_store_orders SET unread = 1 WHERE id IN (${a}, ${c})`);
@@ -147,20 +176,22 @@ run(async ({ login, uid }) => {
     for (const id of ids) await tick(id);
     await page.waitForTimeout(100);
     await button.click();
-    await page.waitForSelector('#orders-status-modal label[for="mt-orders-bulk-read"]', { state: 'visible' });
-    const active = () => page.evaluate(() => document.querySelector('#orders-status-modal .apply-order-status').classList.contains('active-button'));
+    await page.waitForSelector(':is(#orders-status-modal, #mt-orders-bulk-modal) label[for="mt-orders-bulk-read"]', { state: 'visible' });
+    const active = () => page.evaluate(() => document.querySelector(':is(#orders-status-modal, #mt-orders-bulk-modal) .apply-order-status').classList.contains('active-button'));
     check('without a status: Apply with Mark as read', await active());
     if (process.env.MT_SHOT) await page.screenshot({ path: process.env.MT_SHOT.replace(/\.png$/, '-read.png') });
-    await page.click('#orders-status-modal label[for="mt-orders-bulk-read"]');
+    await page.click(':is(#orders-status-modal, #mt-orders-bulk-modal) label[for="mt-orders-bulk-read"]');
     check('…not with it unticked (its text clicked)', !(await page.locator(box).isChecked()) && !(await active()));
-    await page.click('#orders-status-modal .apply-order-status');
+    // (Gridbox 3 takes no pointer on a button not active: clicked by its script, as Gridbox 2's click reaches it)
+    if (THREE) await page.$eval('#mt-orders-bulk-modal .apply-order-status', (el) => el.click());
+    else await page.click(':is(#orders-status-modal, #mt-orders-bulk-modal) .apply-order-status');
     await page.waitForTimeout(500);
-    check('…and Apply does nothing then', unreadDb()[a] === 1 && await page.evaluate(() => !!document.getElementById('orders-status-modal').dataset.mtBulk));
-    await page.click('#orders-status-modal label[for="mt-orders-bulk-read"]');
+    check('…and Apply does nothing then', unreadDb()[a] === 1 && await page.evaluate(() => !!document.querySelector('#orders-status-modal, #mt-orders-bulk-modal').dataset.mtBulk));
+    await page.click(':is(#orders-status-modal, #mt-orders-bulk-modal) label[for="mt-orders-bulk-read"]');
     const statusPosts = [];
-    page.on('request', (r) => { if (/task=orders\.updateStatus/.test(r.url())) statusPosts.push(1); });
-    await page.click('#orders-status-modal .apply-order-status');
-    await page.waitForFunction(() => !document.getElementById('orders-status-modal').dataset.mtBulk, null, { timeout: 30000 });
+    page.on('request', (r) => { if (/task=orders\.updateStatus(&|$)/.test(r.url())) statusPosts.push(1); });
+    await page.click(':is(#orders-status-modal, #mt-orders-bulk-modal) .apply-order-status');
+    await page.waitForFunction(() => !document.querySelector('#orders-status-modal, #mt-orders-bulk-modal').dataset.mtBulk, null, { timeout: 30000 });
     await page.waitForTimeout(800);
     const ur2 = unreadDb();
     const st3 = Object.fromEntries(sql(`SELECT id, status FROM #__gridbox_store_orders WHERE id IN (${ids.join(',')})`).map((r) => [r[0], r[1]]));
@@ -180,22 +211,21 @@ run(async ({ login, uid }) => {
     await page.waitForSelector(`tr[data-id="${a}"]`);
     await page.route(/task=orders\.getOrder/, (route) => route.fulfill({ status: 500, contentType: 'text/html', body: '<html><body>Error</body></html>' }));
     const posts4 = [];
-    const onReq = (r) => { if (/task=orders\.updateStatus/.test(r.url())) posts4.push(1); };
+    const onReq = (r) => { if (/task=orders\.updateStatus(&|$)/.test(r.url())) posts4.push(1); };
     page.on('request', onReq);
     await tick(b);
     await page.waitForTimeout(100);
     await button.click();
-    await page.waitForSelector('#orders-status-modal label[for="mt-orders-bulk-read"]', { state: 'visible' });
-    await page.click('#orders-status-modal .orders-status-select input[type="text"]');
-    await page.click('#orders-status-modal .orders-status-select li[data-value="new"]');
-    await page.click('#orders-status-modal .apply-order-status');
-    await page.waitForFunction(() => !document.getElementById('orders-status-modal').dataset.mtBulk, null, { timeout: 30000 });
+    await page.waitForSelector(':is(#orders-status-modal, #mt-orders-bulk-modal) label[for="mt-orders-bulk-read"]', { state: 'visible' });
+    await choose(page, 'new');
+    await page.click(':is(#orders-status-modal, #mt-orders-bulk-modal) .apply-order-status');
+    await page.waitForFunction(() => !document.querySelector('#orders-status-modal, #mt-orders-bulk-modal').dataset.mtBulk, null, { timeout: 30000 });
     await page.waitForTimeout(800);
     page.off('request', onReq);
     await page.unroute(/task=orders\.getOrder/);
     const n4 = (await page.locator('#ba-notification p').textContent().catch(() => '')) || '';
     const st4 = sql(`SELECT status, unread FROM #__gridbox_store_orders WHERE id = ${b}`)[0];
-    check('status changed, marking read failed: the notice names it', n4.includes('#' + TAG + '2') && st4[0] === 'new' && Number(st4[1]) === 1 && posts4.length === 1,
+    check('status changed, marking read failed: the notice names it', n4.includes(NUM + '2') && st4[0] === 'new' && Number(st4[1]) === 1 && posts4.length === 1,
       JSON.stringify([n4, st4, posts4.length]));
     check('…its row still grey', JSON.stringify(await grey()) === '[false,true,false]', JSON.stringify(await grey()));
 
@@ -218,10 +248,9 @@ run(async ({ login, uid }) => {
     for (const id of ids) await tick(id);
     await page.waitForTimeout(100);
     await button.click();
-    await page.waitForSelector('#orders-status-modal .orders-status-select', { state: 'visible' });
-    await page.click('#orders-status-modal .orders-status-select input[type="text"]');
-    await page.click(`#orders-status-modal .orders-status-select li[data-value="${other}"]`);
-    await page.click('#orders-status-modal .apply-order-status');
+    await page.waitForSelector(':is(#orders-status-modal, #mt-orders-bulk-modal) :is(.orders-status-select, select.mt-orders-bulk-status)', { state: 'visible' });
+    await choose(page, other);
+    await page.click(':is(#orders-status-modal, #mt-orders-bulk-modal) .apply-order-status');
     const leave = () => page.evaluate(() => {
       const e = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(e);
@@ -230,22 +259,28 @@ run(async ({ login, uid }) => {
     await page.waitForTimeout(1500);
     check('while the orders are changed: leaving the page asks', await leave());
     release();
-    await page.waitForFunction(() => !document.getElementById('orders-status-modal').dataset.mtBulk, null, { timeout: 30000 });
+    await page.waitForFunction(() => !document.querySelector('#orders-status-modal, #mt-orders-bulk-modal').dataset.mtBulk, null, { timeout: 30000 });
     await page.waitForTimeout(800);
     check('…and no more once done', !(await leave()));
     await page.unroute(/task=orders\.updateStatus/);
     const st2 = Object.fromEntries(sql(`SELECT id, status FROM #__gridbox_store_orders WHERE id IN (${ids.join(',')})`).map((r) => [r[0], r[1]]));
     check('the others changed, the failed one not', st2[a] === other && st2[b] === other && st2[c] === 'new', JSON.stringify(st2));
     const failNotice = (await page.locator('#ba-notification p').textContent().catch(() => '')) || '';
-    check('the notice names the failed order', failNotice.includes('#' + TAG + '3') && !failNotice.includes('#' + TAG + '1'), failNotice);
-    const kept = await page.evaluate((c) => ({ title: document.querySelector(`tr[data-id="${c}"] .order-status-title`).textContent.trim(),
+    check('the notice names the failed order', failNotice.includes(NUM + '3') && !failNotice.includes(NUM + '1'), failNotice);
+    const kept = await page.evaluate((c) => ({ title: document.querySelector(`tr[data-id="${c}"] :is(.order-status-title, .ba-order-status-title)`).textContent.trim(),
       ticked: document.querySelector(`tr[data-id="${c}"] input[name="cid[]"]`).checked, newTitle: app.statuses.new.title }), c);
     check('…its row keeps its status and its tick', kept.title === kept.newTitle && kept.ticked, JSON.stringify(kept));
 
     // Send the customer an e-mail: ticked as Gridbox (its e-mail of New and its delayed one queued), unticked none
-    const json = JSON.parse(store[1]);
-    json.notifications.find((n) => n.status === 'new' && n.type === 'customer').delay.enabled = true;
-    setStore(JSON.stringify(json));
+    if (THREE) {
+      sql(`UPDATE #__gridbox_store_email_notifications SET options = JSON_SET(options, '$.name', 'MerTools test', '$.email', 'shop@example.invalid',
+        '$.admins', JSON_ARRAY('shop@example.invalid')) WHERE id IN (${NOTES.map((n) => n[0]).join(',')})`);
+      sql(`UPDATE #__gridbox_store_email_notifications SET delay = 1, options = JSON_SET(options, '$.delay.enabled', true, '$.delay.value', '1') WHERE id = ${NOTE[0]}`);
+    } else {
+      const json = JSON.parse(store[1]);
+      json.notifications.find((n) => n.status === 'new' && n.type === 'customer').delay.enabled = true;
+      setStore(JSON.stringify(json));
+    }
     const delayed = (id) => Number(sql(`SELECT COUNT(*) FROM #__gridbox_email_delay WHERE order_id = ${id}`)[0][0]);
     const history = (id) => Number(sql(`SELECT COUNT(*) FROM #__gridbox_store_orders_status_history WHERE order_id = ${id}`)[0][0]);
     const toNew = async (id, mail) => {
@@ -254,13 +289,12 @@ run(async ({ login, uid }) => {
       await tick(id);
       await page.waitForTimeout(100);
       await button.click();
-      await page.waitForSelector('#orders-status-modal label[for="mt-orders-bulk-mail"]', { state: 'visible' });
+      await page.waitForSelector(':is(#orders-status-modal, #mt-orders-bulk-modal) label[for="mt-orders-bulk-mail"]', { state: 'visible' });
       if (!(await page.locator('#mt-orders-bulk-mail').isChecked())) check('Send the customer an e-mail ticked at the start', false);
-      if (!mail) await page.click('#orders-status-modal label[for="mt-orders-bulk-mail"]');
-      await page.click('#orders-status-modal .orders-status-select input[type="text"]');
-      await page.click('#orders-status-modal .orders-status-select li[data-value="new"]');
-      await page.click('#orders-status-modal .apply-order-status');
-      await page.waitForFunction(() => !document.getElementById('orders-status-modal').dataset.mtBulk, null, { timeout: 30000 });
+      if (!mail) await page.click(':is(#orders-status-modal, #mt-orders-bulk-modal) label[for="mt-orders-bulk-mail"]');
+      await choose(page, 'new');
+      await page.click(':is(#orders-status-modal, #mt-orders-bulk-modal) .apply-order-status');
+      await page.waitForFunction(() => !document.querySelector('#orders-status-modal, #mt-orders-bulk-modal').dataset.mtBulk, null, { timeout: 30000 });
       await page.waitForTimeout(800);
     };
     const m0 = mails();
@@ -291,6 +325,7 @@ run(async ({ login, uid }) => {
     const sc = sql(`SELECT status FROM #__gridbox_store_orders WHERE id = ${c}`)[0][0];
     check('without the token: refused, the status as it was', refused === 403 && sc === 'new' && mails() === m2, JSON.stringify([refused, sc]));
     setStore(store[1]);
+    unNote();
 
     // Select unread: the grey rows ticked, the others not
     sql(`UPDATE #__gridbox_store_orders SET unread = IF(id = ${b}, 0, 1) WHERE id IN (${ids.join(',')})`);
@@ -412,13 +447,13 @@ run(async ({ login, uid }) => {
     await zipDl.saveAs(zipPath);
     const listed = JSON.parse(execFileSync('python3', ['-I', '-c', 'import json,sys,zipfile\nz=zipfile.ZipFile(sys.argv[1])\nprint(json.dumps([z.testzip(),[[i.filename,z.read(i)[:5].decode("latin1"),i.file_size] for i in z.infolist()]]))', zipPath], { encoding: 'utf8' }));
     check('two orders: one ZIP, a whole one', /\.zip$/.test(zipDl.suggestedFilename()) && listed[0] === null, JSON.stringify([zipDl.suggestedFilename(), listed[0]]));
-    check('…with Gridbox\'s PDF of each, by its name', JSON.stringify(listed[1].map((f) => f[0]).sort()) === JSON.stringify(['order-' + TAG + '1.pdf', 'order-' + TAG + '2.pdf'])
+    check('…with Gridbox\'s PDF of each, by its name', JSON.stringify(listed[1].map((f) => f[0]).sort()) === JSON.stringify(['order-' + FILE + '1.pdf', 'order-' + FILE + '2.pdf'])
       && listed[1].every((f) => f[1] === '%PDF-' && f[2] > 500), JSON.stringify(listed[1]));
     const direct = await page.evaluate(async (id) => {
       const r = await fetch('index.php?option=com_gridbox&view=orders&layout=pdf&tmpl=component&id=' + id, { credentials: 'same-origin' });
       return (await r.arrayBuffer()).byteLength;
     }, a);
-    check('…the same as Gridbox\'s own PDF of the order', listed[1].some((f) => f[0] === 'order-' + TAG + '1.pdf' && Math.abs(f[2] - direct) < 64), JSON.stringify([direct, listed[1]]));
+    check('…the same as Gridbox\'s own PDF of the order', listed[1].some((f) => f[0] === 'order-' + FILE + '1.pdf' && Math.abs(f[2] - direct) < 64), JSON.stringify([direct, listed[1]]));
     // one order, unread: its PDF as it is; Gridbox's PDF opens the order, read now in the list and the menu too
     sql(`UPDATE #__gridbox_store_orders SET unread = 1 WHERE id = ${c}`);
     await page.goto(ADMIN + 'index.php?option=com_gridbox&view=orders');
@@ -429,7 +464,7 @@ run(async ({ login, uid }) => {
     const [one] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), pdfBtn.click()]);
     const onePath = path.join(dir, one.suggestedFilename());
     await one.saveAs(onePath);
-    check('one order: its PDF as it is', one.suggestedFilename() === 'order-' + TAG + '3.pdf' && fs.readFileSync(onePath).subarray(0, 5).toString() === '%PDF-', one.suggestedFilename());
+    check('one order: its PDF as it is', one.suggestedFilename() === 'order-' + FILE + '3.pdf' && fs.readFileSync(onePath).subarray(0, 5).toString() === '%PDF-', one.suggestedFilename());
     await page.waitForTimeout(500);
     const count8 = await counts();
     check('…read by Gridbox: the row no longer grey, the count one less', unreadDb()[c] === 0
@@ -445,12 +480,13 @@ run(async ({ login, uid }) => {
     await dark.evaluate((id) => document.querySelector(`tr[data-id="${id}"] td.select-td label`).click(), a);
     await dark.waitForTimeout(100);
     await dark.click('#toolbar-mt-status button');
-    await dark.waitForSelector('#orders-status-modal label[for="mt-orders-bulk-mail"]', { state: 'visible' });
-    await dark.click('#orders-status-modal label[for="mt-orders-bulk-read"]');
+    await dark.waitForSelector(':is(#orders-status-modal, #mt-orders-bulk-modal) label[for="mt-orders-bulk-mail"]', { state: 'visible' });
+    await dark.click(':is(#orders-status-modal, #mt-orders-bulk-modal) label[for="mt-orders-bulk-read"]');
     await dark.waitForTimeout(800); // Gridbox's colours of its buttons change with a transition
-    check('…its Apply not active (no status, Mark as read unticked)', !(await dark.evaluate(() => document.querySelector('#orders-status-modal .apply-order-status').classList.contains('active-button'))));
-    const dim = await dark.evaluate(() => getComputedStyle(document.querySelector('#orders-status-modal .apply-order-status')).color);
-    check('dark: Apply that cannot be used dimmed', dim === 'rgb(93, 102, 112)', dim);
+    check('…its Apply not active (no status, Mark as read unticked)', !(await dark.evaluate(() => document.querySelector(':is(#orders-status-modal, #mt-orders-bulk-modal) .apply-order-status').classList.contains('active-button'))));
+    // (Gridbox 3 dims it itself, by half its opacity, in its own dark scheme)
+    const dim = await dark.evaluate((three) => getComputedStyle(document.querySelector(':is(#orders-status-modal, #mt-orders-bulk-modal) .apply-order-status'))[three ? 'opacity' : 'color'], THREE);
+    check('dark: Apply that cannot be used dimmed', THREE ? Number(dim) <= 0.6 : dim === 'rgb(93, 102, 112)', dim);
 
     // the setting off: no buttons
     sql(`UPDATE #__extensions SET params = JSON_SET(params, '$.orders_bulk_status', '0') WHERE ${PLUGIN}`);
@@ -460,6 +496,7 @@ run(async ({ login, uid }) => {
   } finally {
     if (fresh0.length) sql(`UPDATE #__gridbox_store_orders SET unread = 1 WHERE id IN (${fresh0.join(',')})`);
     setStore(store[1]);
+    unNote();
     root('rm -f /usr/sbin/sendmail; [ -e /usr/sbin/sendmail.mt-orig ] && mv /usr/sbin/sendmail.mt-orig /usr/sbin/sendmail; rm -rf /tmp/mt-mail; true');
     sql(`UPDATE #__extensions SET params = CONVERT(UNHEX('${Buffer.from(params, 'utf8').toString('hex')}') USING utf8mb4) WHERE ${PLUGIN}`);
     cleanup();

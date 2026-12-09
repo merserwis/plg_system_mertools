@@ -43,6 +43,13 @@ $check('li.item without a post title: untouched', EndedItems::hide($menu . $card
 $wrap = '<div class="ba-blog-post " data-id="9">' . $card(1, '[ZAKOŃCZONE] A') . $card(2, 'B') . '</div>';
 $check('a wrapper of two cards is not a card', substr_count(EndedItems::hide($wrap, $W), 'class="ba-blog-post "'), 2);
 $check('unclosed card: left alone', EndedItems::hide('<div class="ba-blog-post " data-id="1"><h2 class="ba-blog-post-title">[ZAKOŃCZONE] A</h2>', $W), '<div class="ba-blog-post " data-id="1"><h2 class="ba-blog-post-title">[ZAKOŃCZONE] A</h2>');
+// Gridbox 3 (HasContentWrapperTrait): div.ba-content-wrapper[data-id] with h2.ba-content-title in .ba-content-title-wrapper; the post intro (no data-id) is no card
+$card3 = fn (int $id, string $t) => '<div class="ba-content-wrapper ba-border ba-shadow ba-border-reset ba-shadow-reset" data-id="' . $id . '">'
+    . '<div class="ba-content-image-wrapper"><a href="/p"><div class="ba-overlay"></div></a></div><div class="ba-content-caption "><div class="ba-content-title-wrapper">'
+    . '<h2 class="ba-content-title"><a href="/p" class="">' . $t . '</a></h2></div></div></div>' . "\n";
+$intro = '<div class="ba-content-wrapper ba-content-sortable"><div class="ba-content-title-wrapper"><h1 class="ba-content-title">[ZAKOŃCZONE] X</h1></div></div>';
+$check('G3: the ended card taken out, the others and the post intro kept', EndedItems::hide('<div class="ba-layout-grid ba-content-list">' . $card3(1, 'A') . $card3(2, '[ZAKOŃCZONE] B') . '</div>' . $intro, $W),
+    '<div class="ba-layout-grid ba-content-list">' . $card3(1, 'A') . '</div>' . $intro);
 $check('words(): lines, trimmed, no empty', EndedItems::words("[ZAKOŃCZONE]\r\n\n  wygasła \n"), ['[ZAKOŃCZONE]', 'wygasła']);
 
 echo $fail ? "$fail FAILED\n" : "ALL PASS\n";

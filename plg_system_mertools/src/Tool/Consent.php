@@ -189,7 +189,9 @@ final class Consent
             return $html;
         }
         $color = preg_match('/^#[0-9a-f]{3,8}$|^rgba?\([0-9.,\s%]+\)$/i', trim($color)) ? trim($color) : '';
-        $js    = '<script>(function(w,d){var a=w.app;if(!a||a.mtVideoConsent)return;a.mtVideoConsent=1;'
+        // Gridbox 3 loads gridbox.js with defer, so this script runs before it: then from DOMContentLoaded (our listener,
+        // added while the page is parsed, runs before Gridbox's own, which makes the players)
+        $js    = '<script>(function(w,d){function go(){var a=w.app;if(!a||a.mtVideoConsent)return;a.mtVideoConsent=1;'
             . 'var col=' . json_encode($color, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ',held=[],sv;'
             . 'function ok(){var c=w.mertoolsConsent;return!!(c&&c.functionality)}'
             . 'function ext(v){return!!v&&/^(youtube|vimeo)$/.test(v.type)}'
@@ -201,7 +203,8 @@ final class Consent
             . 'if(v=film(it.desktop))out.push([e,v]);'
             . 'if(sd)["frontside","backside"].forEach(function(k){var c;if((v=film(sd[k]&&sd[k].desktop))'
             . '&&(c=e.querySelector(".ba-flipbox-"+k+" > .ba-grid-column-wrapper > .ba-grid-column")))out.push([c,v])})})});'
-            . 'if(a.theme&&(v=film(a.theme.desktop)))out.push([d.body,v]);return out}'
+            // Gridbox 3 sets app.items and app.theme from gridboxItems on DOMContentLoaded, after this script
+            . 'if((v=a.theme||g.theme)&&(v=film(v.desktop)))out.push([d.body,v]);return out}'
             . 'function paint(e,v){var i;if(!e||e.mtHeld)return;e.mtHeld=1;if(col)e.style.backgroundColor=col;'
             . 'if(v.type!=="youtube"||!/^[\w-]{6,20}$/.test(v.id||""))return;'
             . 'function set(u){e.style.backgroundImage="url(\""+u+"\")";e.style.backgroundSize="cover";e.style.backgroundPosition="center"}'
@@ -215,7 +218,7 @@ final class Consent
             . 'function early(){if(!ok())films().forEach(function(p){paint(p[0],p[1])})}'
             . 'd.readyState==="loading"?d.addEventListener("DOMContentLoaded",early):early();'
             . 'w.addEventListener("mertools:consent",function(){if(ok())held.splice(0).forEach(function(h){if(d.getElementById(h[0]))sv(h[0],h[1])})})'
-            . '})(window,document);</script>';
+            . '}w.app?go():d.addEventListener("DOMContentLoaded",go)})(window,document);</script>';
         $end = $m[0][1] + \strlen($m[0][0]);
 
         return substr_replace($html, Speedup::nonced($js, $nonce), $end, 0);
@@ -250,7 +253,7 @@ final class Consent
 
             return null;
         };
-        $html = (string) preg_replace_callback('#<script\b([^>]*)>(.*?)</script>#is', function (array $m) use ($level) {
+        $html = (string) preg_replace_callback('#<script\b([^>]*)>([^<]*+(?:<(?!/script>)[^<]*+)*+)</script>#is', function (array $m) use ($level) {
             [$tag, $attrs, $body] = $m;
             if (stripos($attrs, 'data-mertools-consent') !== false || stripos($attrs, 'cookie-consent=') !== false) {
                 // marked by hand: its address hidden as well (see srcOff)
@@ -287,7 +290,10 @@ final class Consent
     /** TermsFeed's window taken out of the page: its loader, its run() and its <noscript>. */
     public static function dropTermsFeed(string $html): string
     {
-        $html = (string) preg_replace_callback('#<script\b([^>]*)>(.*?)</script>#is', function (array $m) {
+        if (stripos($html, 'cookie-consent.js') === false && stripos($html, 'cookieconsent.run(') === false && stripos($html, 'TermsFeed') === false) {
+            return $html;
+        }
+        $html = (string) preg_replace_callback('#<script\b([^>]*)>([^<]*+(?:<(?!/script>)[^<]*+)*+)</script>#is', function (array $m) {
             if (preg_match('#\ssrc\s*=\s*["\']?[^"\'\s>]*cookie-consent\.js#i', $m[1]) || str_contains($m[2], 'cookieconsent.run(')) {
                 return '';
             }

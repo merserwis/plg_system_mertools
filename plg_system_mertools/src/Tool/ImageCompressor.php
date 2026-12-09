@@ -285,7 +285,7 @@ final class ImageCompressor
             return ['fail' => 'read'];
         }
         if ($turn > 1) {
-            $img = self::upright($img, $turn);
+            $img = ImageOptimizer::upright($img, $turn);
             if (!$img) {
                 return ['fail' => 'read'];
             }
@@ -603,28 +603,6 @@ final class ImageCompressor
     }
 
     // ---------------------------------------------------------------- helpers
-
-    /** The picture turned as its EXIF orientation (2–8) says it is shown; null when GD could not do it. */
-    private static function upright(\GdImage $img, int $orientation): ?\GdImage
-    {
-        // imagerotate() turns anticlockwise
-        $angle = [3 => 180, 5 => 270, 6 => 270, 7 => 90, 8 => 90][$orientation] ?? 0;
-        if ($angle) {
-            $turned = @imagerotate($img, $angle, 0);
-            if (!$turned) {
-                return null;
-            }
-            $img = $turned;
-        }
-        if (\in_array($orientation, [2, 5, 7], true) && !@imageflip($img, IMG_FLIP_HORIZONTAL)) {
-            return null;
-        }
-        if ($orientation === 4 && !@imageflip($img, IMG_FLIP_VERTICAL)) {
-            return null;
-        }
-
-        return $img;
-    }
 
     /** The picture made smaller to $w × $h (GD's resampling); with $alpha its transparency kept. */
     private static function scaled(\GdImage $img, int $w, int $h, bool $alpha): ?\GdImage

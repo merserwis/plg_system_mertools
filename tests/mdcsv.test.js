@@ -142,6 +142,35 @@ const FIELDS = {
     check('an option of the documents changed then: the CSV still stays', await race.evaluate(() => app.csv.file && app.csv.file.name), 'new.csv');
     await race.close();
 
+    // Gridbox 3: its dialog is in the page; the file is given to its file field, whose change its ImportCSV reads
+    const g3 = await browser.newPage();
+    await g3.setContent('<!DOCTYPE html><meta charset="utf-8"><body><script type="application/json" id="mertools-mdcsv-config">'
+      + '{"texts":{"choose":"","files":"%d","chosen":"%d docs","noCategory":"","restNone":"","restInto":"%s","published":"","filled":"%s","nothing":"","failed":"%s","left":"","large":"","fail":"x"},"categories":[]}</script>'
+      + '<form id="adminForm"><input name="blog" value="7"></form><div id="import-csv-modal"><div class="modal-body"><input class="trigger-csv-import" readonly>'
+      + '<input type="file" accept=".csv"></div><a class="apply-csv-import"></a></div></body>');
+    await g3.evaluate(() => {
+      window.asked = [];
+      window.app = { fetch: (url, data) => { window.asked.push([url, data.id]); return Promise.resolve(JSON.stringify({ fields: {} })); } };
+      // ImportCSV.setFile as Gridbox 3 has it: the first file of the field, its name in the field shown
+      document.querySelector('input[accept=".csv"]').addEventListener('change', (e) => {
+        window.taken = e.target.files.length ? e.target.files[0] : null;
+        document.querySelector('.trigger-csv-import').value = window.taken ? window.taken.name : '';
+      });
+    });
+    await g3.addScriptTag({ content: JS('mdimport') });
+    await g3.addScriptTag({ content: JS('mdcsv') });
+    await g3.waitForSelector('#import-csv-modal .mt-mdcsv input[type="file"]', { state: 'attached' });
+    await g3.setInputFiles('.mt-mdcsv input[type="file"]', [
+      { name: 'a.md', mimeType: 'text/markdown', buffer: Buffer.from('# A\n\nSKU: X1') },
+      { name: 'b.md', mimeType: 'text/markdown', buffer: Buffer.from('# B\n\nSKU: X2') }]);
+    await g3.waitForFunction(() => window.taken);
+    check('Gridbox 3: the app\'s fields asked of its controller "app", by the id of the form', await g3.evaluate(() => window.asked), [['index.php?option=com_gridbox&task=app.getAppCells', '7']]);
+    check('Gridbox 3: one CSV of the documents given to its dialog\'s file field', await g3.evaluate(async () => [window.taken.name, (await window.taken.text()).split('\r\n')[2], document.querySelector('.trigger-csv-import').value]),
+      ['markdown-2.csv', '"","","B","","FALSE","X2"', '2 docs']);
+    await g3.setInputFiles('.mt-mdcsv input[type="file"]', []);
+    check('Gridbox 3: no documents any more: the file taken back', await g3.evaluate(() => window.taken), null);
+    await g3.close();
+
     const out = await csv([{ ID: '', Category: '', Title: 'A "B"', 'Product Type': '', SKU: 'X' }, { ID: '', Category: 'Mierniki', Title: 'C', 'Product Type': '', Uwagi: 'a,\nb' }]);
     check('CSV: the required columns first, every column of any row, quotes doubled, lines kept in a value', out,
       '"ID","Category","Title","Product Type","SKU","Uwagi"\r\n"","","A ""B""","","X",""\r\n"","Mierniki","C","","","a,\nb"\r\n');

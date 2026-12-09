@@ -18,9 +18,16 @@ const params = sql(`SELECT params FROM #__extensions WHERE ${PLUGIN}`)[0][0];
 const q = (s) => "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
 const setParams = (pairs) => sql(`UPDATE #__extensions SET params = JSON_SET(params, ${Object.entries(pairs).map(([k, v]) => `'$.${k}', ${q(v)}`).join(', ')}) WHERE ${PLUGIN}`);
 // the field of a published product that shows YouTube films (seen on the page, not in a closed tab): the frames go there
-const [FIELD, ID] = sql(`SELECT f.id, f.page_id FROM #__gridbox_page_fields f JOIN #__gridbox_pages p ON p.id = f.page_id
-  WHERE p.published = 1 AND p.page_category <> 'trashed' AND f.value LIKE '%<iframe%youtube.com/embed/%' ORDER BY f.page_id DESC LIMIT 1`)[0].map(Number);
-const OLD = sql(`SELECT value FROM #__gridbox_page_fields WHERE id = ${FIELD}`)[0][0];
+let [FIELD, ID] = (sql(`SELECT f.id, f.page_id FROM #__gridbox_page_fields f JOIN #__gridbox_pages p ON p.id = f.page_id
+  WHERE p.published = 1 AND p.page_category <> 'trashed' AND f.value LIKE '%<iframe%youtube.com/embed/%' ORDER BY f.page_id DESC LIMIT 1`)[0] || [0, 0]).map(Number);
+// none (the Gridbox 3 copy shows no product field with films): the films go into the first text of a page with its own
+// style, its HTML put back afterwards
+const PAGE_ROW = !FIELD && sql(`SELECT id, params FROM #__gridbox_pages WHERE published = 1 AND page_category <> 'trashed' AND LENGTH(style) > 2
+  AND params LIKE '%<div class="content-text"%' ORDER BY id LIMIT 1`)[0];
+if (PAGE_ROW) ID = Number(PAGE_ROW[0]);
+const OLD = FIELD ? sql(`SELECT value FROM #__gridbox_page_fields WHERE id = ${FIELD}`)[0][0] : PAGE_ROW ? PAGE_ROW[1] : '';
+const putFilms = (html) => (FIELD ? sql(`UPDATE #__gridbox_page_fields SET value = ${q(html)} WHERE id = ${FIELD}`)
+  : sql(`UPDATE #__gridbox_pages SET params = ${q(html)} WHERE id = ${ID}`));
 const PAGE = URL_ + '/index.php?option=com_gridbox&view=page&id=' + ID;
 const FILM = '<p><iframe src="https://player.vimeo.com/video/76979871?autoplay=0&loop=0" frameborder="0" allowfullscreen width="640" height="360"></iframe></p>'
   + '<p><iframe id="none" src="https://player.vimeo.com/video/1" width="320" height="180"></iframe></p>';
@@ -49,7 +56,7 @@ run(async ({ login }) => {
   };
   try {
     check('a product with a description: ' + ID, ID > 0);
-    sql(`UPDATE #__gridbox_page_fields SET value = ${q(OLD + FILM)} WHERE id = ${FIELD}`);
+    putFilms(FIELD ? OLD + FILM : OLD.replace(/<div class="content-text"[^>]*>/, (t) => t + FILM));
     execFileSync('docker', ['exec', C, 'sh', '-c', 'rm -f /var/www/html/administrator/cache/mertools-vimeo.json /var/www/html/cache/mertools-vimeo.json']);
 
     setParams({ speed_vimeo: '0', speed_cache: '0' });
@@ -86,7 +93,7 @@ run(async ({ login }) => {
     check('a click: the frame may play it (allow autoplay)', /(^|;)\s*autoplay\b/.test(await frame.getAttribute('allow')), await frame.getAttribute('allow'));
     await page.close();
   } finally {
-    sql(`UPDATE #__gridbox_page_fields SET value = ${q(OLD)} WHERE id = ${FIELD}`);
+    if (ID) putFilms(OLD);
     sql(`UPDATE #__extensions SET params = ${q(params)} WHERE ${PLUGIN}`);
   }
 });

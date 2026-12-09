@@ -391,8 +391,9 @@ final class CartCleaner
     }
 
     /**
-     * What a removed cart leaves: its watching row, and the shipping and payment choices of a
-     * checkout that never became an order (order_id 0). Rows of orders are never touched.
+     * What a removed cart leaves: its watching row, the shipping and payment choices of a checkout that
+     * never became an order (order_id 0), and Gridbox 3's place of delivery of the cart (read by the cart
+     * only). Rows of orders are never touched.
      */
     private function cleanCompanions(int $top): void
     {
@@ -406,6 +407,12 @@ final class CartCleaner
             } catch (\Throwable $e) {
                 // an older Gridbox without the table
             }
+        }
+        try {
+            $db->setQuery('DELETE `l` FROM `#__gridbox_store_cart_locations` AS `l` LEFT JOIN `#__gridbox_store_cart` AS `c` ON `c`.`id` = `l`.`cart_id`'
+                . ' WHERE `l`.`cart_id` <= ' . $top . ' AND `c`.`id` IS NULL')->execute();
+        } catch (\Throwable $e) {
+            // Gridbox 2: no such table
         }
     }
 

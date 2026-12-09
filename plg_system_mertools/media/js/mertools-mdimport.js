@@ -1010,7 +1010,8 @@
   // what a field would hold after the import, to see whether it holds it already
   const wants = (f, e) => (f.wants ? f.wants(e) : (f.rich ? asHtml(e) : asText(e)));
   const blank = (v) => !/<(img|iframe|table|video|hr)\b/i.test(v) && stripTags(String(v)).replace(/ |&nbsp;/g, ' ').trim() === '';
-  const SIMPLE = ['text', 'number', 'price', 'date', 'event-date'];
+  // (text-input: the SKU of Gridbox 3, which is not marked product-data there)
+  const SIMPLE = ['text', 'number', 'price', 'date', 'event-date', 'text-input'];
 
   // one field of the form of an app's item: {label, rich, get(), set(entry) → false when the value does not fit it}
   const formField = (g, label) => {
@@ -1058,6 +1059,26 @@
               cke().setData(html, { callback: () => { clearTimeout(t); resolve(); } });
             });
           }
+
+          return true;
+        } };
+      }
+      if (el.classList.contains('has-text-editor')) {
+        // Gridbox 3: TinyMCE on the textarea; Gridbox saves the textarea, which it copies from the editor on typing
+        const tiny = () => (window.tinymce && el.id ? window.tinymce.get(el.id) : null);
+
+        const snap = () => {
+          const was = el.value;
+          const data = tiny() ? tiny().getContent() : null;
+
+          return () => { el.value = was; if (tiny()) tiny().setContent(data === null ? was : data); fire(el); };
+        };
+
+        return { label, rich: true, snap, get: () => (tiny() ? tiny().getContent() : el.value), set: (e) => {
+          const html = safeHtml(asHtml(e));
+          el.value = html;
+          if (tiny()) tiny().setContent(html);
+          fire(el);
 
           return true;
         } };
@@ -1124,15 +1145,21 @@
     if (type === 'radio' || type === 'checkbox') {
       const boxes = [...g.querySelectorAll('input[type="' + type + '"][name]')];
       if (!boxes.length) return null;
-      const title = (b) => key(((b.closest('.ba-checkbox-wrapper') || b).querySelector('span') || b).textContent || b.value);
+      // the name of a choice: the first part of its wrapper with a text (Gridbox 2: .ba-checkbox-wrapper > span;
+      // Gridbox 3: .ba-checkbox-parent > span, div.ba-radio > label), else its value
+      const name = (b) => {
+        const w = b.closest('.ba-checkbox-wrapper, .ba-checkbox-parent, div.ba-radio');
+        const t = w && [...w.children].find((c) => !c.contains(b) && c.textContent.trim());
+
+        return (t ? t.textContent : b.value).replace(/\s+/g, ' ').trim();
+      };
+      const title = (b) => key(name(b));
 
       const snap = () => {
         const was = boxes.map((b) => b.checked);
 
         return () => { boxes.forEach((b, i) => { b.checked = was[i]; }); fire(boxes[0]); };
       };
-
-      const name = (b) => (((b.closest('.ba-checkbox-wrapper') || b).querySelector('span') || b).textContent || b.value).replace(/\s+/g, ' ').trim();
 
       return { label, snap, get: () => boxes.filter((b) => b.checked).map((b) => b.value).join(','), out: () => boxes.filter((b) => b.checked).map(name).join(', '), set: (e) => {
         const want = asText(e).split(type === 'radio' ? /\n/ : /[,;\n]/).map(key).filter(Boolean);
@@ -1147,7 +1174,7 @@
 
     if (type === 'file') {
       // Gridbox saves the path in data-value and shows the file's name in the field
-      const el = g.querySelector('input.trigger-attachment-file-field[name]');
+      const el = g.querySelector('input.trigger-attachment-file-field[name], input[data-types][name]');
       if (!el) return null;
       const get = () => el.dataset.value || '';
       const snap = () => { const was = [el.value, get()]; return () => { el.value = was[0]; el.dataset.value = was[1]; fire(el); }; };
@@ -1176,19 +1203,25 @@
   // the fields of the form of an app's item (a product) by their labels, and the store's own by other names too
   const formFields = () => {
     const found = new Map();
-    const box = document.getElementById('blog-post-editor-fields-options');
+    // Gridbox 2: the fields of the page's settings; Gridbox 3: the item's form, the name first in a field's first .ba-field
+    const box = document.getElementById('blog-post-editor-fields-options') || document.querySelector('.item-submission-form-wrapper');
     if (!box) return found;
     const aliases = [];
-    box.querySelectorAll('.blog-post-editor-options-group[data-field-type]').forEach((g) => {
-      const name = g.querySelector('.ba-field-editor-label');
-      if (!name) return;
+    box.querySelectorAll('.blog-post-editor-options-group[data-field-type], .ba-field-group[data-field-type]').forEach((g) => {
+      const head = g.querySelector(':scope > .ba-field');
+      const name = head ? head.querySelector(':scope > label, :scope > div:first-child > label') : g.querySelector('.ba-field-editor-label');
+      if (!name || (head && ![name, name.parentElement].includes(head.firstElementChild))) return;
       const copy = name.cloneNode(true);
       copy.querySelectorAll('.required-fields-star, .ba-tooltip').forEach((el) => el.remove());
-      const label = copy.textContent.replace(/\s+/g, ' ').trim();
+      const full = copy.textContent.replace(/\s+/g, ' ').trim();
+      // Gridbox 3 puts the store's currency after the labels of the prices ("Regular Price zł"): the label without it
+      const bare = full.replace(/\s+\S+$/, '');
+      const label = (ALIASES[g.dataset.fieldKey] || []).includes(key(bare)) && g.closest('#ba-group-product-pricing') ? bare : full;
       const field = label && formField(g, label);
       if (!field) return;
       if (!found.has(key(label))) found.set(key(label), field);
-      if (g.classList.contains('product-data')) (ALIASES[g.dataset.fieldKey] || []).forEach((a) => aliases.push([a, field]));
+      if (!found.has(key(full))) found.set(key(full), field);
+      if (g.closest('#ba-group-product-pricing')) (ALIASES[g.dataset.fieldKey] || []).forEach((a) => aliases.push([a, field]));
     });
     aliases.forEach(([a, field]) => { if (!found.has(key(a))) found.set(key(a), field); });
 
@@ -1229,7 +1262,7 @@
     return column;
   };
   const closePanels = () => {
-    if (typeof window.$g === 'function') window.$g('.ba-modal-cp.draggable-modal-cp.in:not(#page-structure-dialog)').modal('hide');
+    if (typeof window.$g === 'function') window.$g('.ba-modal-cp.draggable-modal-cp.in:not(#page-structure-dialog), .ba-cp-panel.in:not(#page-structure-dialog)').modal('hide');
   };
 
   // The fields of the form are not in Gridbox's history (app.addHistory keeps the page in the editor's frame and
@@ -1295,7 +1328,8 @@
     if (file.size > MAX) { notice(say(cfg.texts.large, Math.round(MAX / 1048576)), true); return; }
     // an item of an app with fields (a product), a blog post, or a page
     const form = formFields();
-    const mode = form.size ? 'app' : (document.body.classList.contains('blog-post-editor-parent') ? 'post' : 'page');
+    // (a post: Gridbox 2 marks its editor so, Gridbox 3 shows an item's panel, of an app with no form)
+    const mode = form.size ? 'app' : (document.body.classList.contains('blog-post-editor-parent') || document.body.classList.contains('item-submission-view') ? 'post' : 'page');
     let result;
     try {
       result = parse(await read(file), {
@@ -1380,6 +1414,8 @@
           if (!w.app.pluginLoader) {
             // Gridbox loads the module that adds modules with the first one it adds: let it, then close the panel it opens
             w.app.edit = column.id;
+            // (Gridbox 3 adds it where its "add" was clicked: EditItem.addTarget)
+            if (window.EditItem) window.EditItem.addTarget = column;
             w.app.checkModule('loadPlugin', { data: plugin, selector: 0 });
             id = await until(() => items().find((i) => !known.has(i)), 15000);
             await sleep(500);
@@ -1540,7 +1576,8 @@
     if (icons && !icons.querySelector('.mt-md-import-side')) {
       // Gridbox dims the icons of the bar and takes their clicks away in the form of an item with fields: not this one
       const css = document.createElement('style');
-      css.textContent = '.com_gridbox .top-icons > span.mt-md-import-side{pointer-events:auto;opacity:1}';
+      // (Gridbox 3 hides the bar's top icons over the form: these shown)
+      css.textContent = '.com_gridbox .top-icons > span.mt-md-import-side{pointer-events:auto;opacity:1;visibility:visible}';
       document.head.append(css);
       const span = document.createElement('span');
       span.className = 'mt-md-import-side';

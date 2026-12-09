@@ -48,6 +48,20 @@ $check('a row of a total elsewhere (cart): as it is', Checkout::currencyWords('<
 $check('a total row without a currency does not take the next row\'s',
     $cur(Checkout::currencyWords($form('<div class="ba-checkout-order-form-row ba-checkout-order-form-total"><span>x</span></div>' . $row('subtotal', 'zł netto')))), ['zł netto']);
 
+// the rows as Gridbox 3.0.0 writes them (patterns/store/checkout-order.php): the currency in the text of the amount
+$row3 = static fn (string $cls, string $text): string => '<div class="ba-order-row' . ($cls === '' ? '' : ' ba-order-' . $cls) . '">'
+    . "\n                    <div class=\"ba-order-title\">\n                        <span>VAT</span>\n                    </div>\n                    <div class=\"ba-order-price-value\">" . $text . "</div>\n                </div>";
+$val3 = static function (string $html): array {
+    preg_match_all('#<div class="ba-order-price-value">([^<]*)</div>#', $html, $m);
+
+    return $m[1];
+};
+$sum3 = '<div class="ba-order-summary">' . $row3('', '5 000,00 zł netto') . $row3('shipping', '20,00 zł netto') . $row3('shipping-tax', '4,60 zł netto')
+    . $row3('tax', '1 150,00 zł netto') . $row3('total', '6 174,60 zł netto') . '</div>';
+$check('G3: net rows kept, taxes without the word, the total gross', $val3(Checkout::currencyWords($sum3)),
+    ['5 000,00 zł netto', '20,00 zł netto', '4,60 zł', '1 150,00 zł', '6 174,60 zł brutto']);
+$check('G3: the drop-down fields need no style (Gridbox pads them itself)', str_contains(Checkout::apply('<head></head><div class="ba-item-checkout-form"><div class="ba-checkout-form-field" data-name="1"><select></select></div></div>'), 'mertools-checkout'), false);
+
 // the drop-down fields of the checkout form
 $html = '<html><head><title>t</title></head><body><div class="ba-item-checkout-form"><select></select></div></body></html>';
 $out  = Checkout::apply($html);

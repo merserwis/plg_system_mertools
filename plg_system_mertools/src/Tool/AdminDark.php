@@ -318,7 +318,6 @@ final class AdminDark
         return $out;
     }
 
-    /** Each selector of a rule under the dark mark (one that names html or :root gets it there). */
     /**
      * Gridbox's buttons that cannot be used yet (Apply before a status is chosen…) are light grey, as
      * light as the text of the dark window around them: Gridbox's own rule of them again, dimmer, after

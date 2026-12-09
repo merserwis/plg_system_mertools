@@ -71,7 +71,6 @@ final class Checks
         return $out;
     }
 
-    /** @return array{0: string, 1: array} state and value of the OPcache check */
     /**
      * Whether a changed PHP file is used at once: Joomla drops a file it has just written (configuration.php
      * after a save of the Global Configuration, the files of an update) from OPcache, unless the hosting

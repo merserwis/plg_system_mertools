@@ -111,6 +111,7 @@ final class OmnibusStore
         $plugin  = $start ? $this->pluginReferences() : [];
         $inserts = [];
         $log     = [];
+        $updates = [];
         $changed = 0;
         $reduced = 0;
         foreach ($items as $key => $item) {
@@ -162,14 +163,26 @@ final class OmnibusStore
                     $set += ['promo_since' => null, 'lowest' => null, 'source' => null];
                     break;
             }
-            $this->update($key, $set);
+            $updates[$key] = $set;
             $log[] = [$key, $item['product'], $regular, $sale, $stamp];
         }
-        foreach (array_chunk($inserts, 300) as $chunk) {
-            $this->insertState($chunk);
-        }
-        foreach (array_chunk($log, 300) as $chunk) {
-            $this->insertLog($chunk);
+        // a new state and its line of history together or neither: a sync cut off between them would see the new
+        // price as known and never write the change
+        $db->transactionStart();
+        try {
+            foreach ($updates as $key => $set) {
+                $this->update((string) $key, $set);
+            }
+            foreach (array_chunk($inserts, 300) as $chunk) {
+                $this->insertState($chunk);
+            }
+            foreach (array_chunk($log, 300) as $chunk) {
+                $this->insertLog($chunk);
+            }
+            $db->transactionCommit();
+        } catch (\Throwable $e) {
+            $db->transactionRollback();
+            throw $e;
         }
         // versions and products removed from Gridbox: their state goes, their history stays
         $gone = array_diff(array_keys($state), array_map('strval', array_keys($items)));
@@ -196,7 +209,9 @@ final class OmnibusStore
     {
         $items   = Omnibus::items($rows);
         $local   = $this->localTime($now ?? time());
-        $running = $items ? array_values(array_filter($this->sales(), static fn ($s) => Omnibus::saleRuns($s, $local))) : [];
+        // the published sales once a request: a product page asks for them up to three times (schema, badges, tiles)
+        static $published = null;
+        $running = $items ? array_values(array_filter($published ??= $this->sales(), static fn ($s) => Omnibus::saleRuns($s, $local))) : [];
 
         return $running ? Omnibus::withSales($items, $running, $this->productCategories($items, $running), $this->levels) : $items;
     }
@@ -295,7 +310,7 @@ final class OmnibusStore
         if (!$ids) {
             return [];
         }
-        $this->ensureTables();
+        // no CREATE TABLE on a page view: a missing table throws and the caller leaves the page as it was
         $db   = $this->db;
         $rows = $db->setQuery('SELECT item, product_id, lowest FROM ' . $db->quoteName(self::STATE) . ' WHERE product_id IN (' . implode(',', \array_slice($ids, 0, 500))
             . ') AND sale IS NOT NULL AND lowest IS NOT NULL')->loadAssocList() ?: [];
@@ -321,7 +336,6 @@ final class OmnibusStore
         if (!$ids) {
             return [];
         }
-        $this->ensureTables();
         $db    = $this->db;
         $rows  = $db->setQuery('SELECT item, product_id, dflt, sale, lowest FROM ' . $db->quoteName(self::STATE) . ' WHERE product_id IN ('
             . implode(',', \array_slice($ids, 0, 500)) . ')')->loadAssocList() ?: [];

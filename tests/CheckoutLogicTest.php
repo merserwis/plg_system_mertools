@@ -45,9 +45,14 @@ $check('a page without one', CheckoutLogic::forms('<div class="ba-item-checkout-
 $out = CheckoutLogic::apply($page, ['item-15289771305' => $item], '/media/plg_system_mertools/js/mertools-conditions.min.js?1.21.4', 'n"1');
 $check('the style before </head>, with the nonce', str_contains($out, '<style id="mertools-conditions" nonce="n&quot;1">') && str_contains($out, '</style></head>'), true);
 $check('…a field a rule shows hidden until the script has looked at the form',
-    str_contains($out, '#item-15289771305:not(.mt-logic) .ba-checkout-form-fields[data-name="30"]') && str_contains($out, '[data-name="24"]'), true);
+    str_contains($out, '#item-15289771305:not(.mt-logic) :is(.ba-checkout-form-fields,.ba-checkout-form-field)[data-name="30"]') && str_contains($out, '[data-name="24"]'), true);
 $check('…a field a rule hides: shown until then', str_contains($out, '[data-name="1"]'), false);
-$check('…a hidden field hidden', str_contains($out, '.ba-checkout-form-fields.mt-logic-hidden'), true);
+$check('…a hidden field hidden (Gridbox 2\'s and 3\'s fields)', str_contains($out, '.ba-item-checkout-form :is(.ba-checkout-form-fields,.ba-checkout-form-field).mt-logic-hidden'), true);
+// the page as Gridbox 3.0.0 makes it (CheckoutForm: div.ba-checkout-form-field, the same item id and data-name)
+$page3 = '<html><head></head><body><div class="ba-item-checkout-form ba-item ba-checkout ba-border ba-shadow ba-border-reset ba-shadow-reset" id="item-15289771305"><div class="ba-checkout-form-wrapper">'
+    . '<div class="ba-checkout-form-field" style="--ba-checkout-field-width: 2;" data-type="text" data-name="1"><input type="text" id="1" name="1" value="" required></div></div></div></body></html>';
+$check('G3: the checkout form found, its rules and script on the page', CheckoutLogic::forms($page3) === ['item-15289771305']
+    && str_contains(CheckoutLogic::apply($page3, ['item-15289771305' => $item], '/x.js'), 'id="mertools-conditions-config"'), true);
 preg_match('#<script type="application/json" id="mertools-conditions-config">(.*?)</script>#', $out, $m);
 $check('the rules of the form for the script', json_decode($m[1] ?? 'null', true), ['item-15289771305' => $rules]);
 $check('the script before </body>, with the nonce (a CSP with nonces would block it)',

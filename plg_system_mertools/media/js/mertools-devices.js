@@ -21,10 +21,12 @@
 
   const style = document.createElement('style');
   // Gridbox sizes and colours the icons in its windows: its own weight overruled
-  style.textContent = '.draggable-modal-cp span > i.mt-dev{display:inline-block!important;margin:0 0 0 5px!important;padding:0!important;'
+  // the windows of settings: .draggable-modal-cp in Gridbox 2, .ba-cp-panel in Gridbox 3
+  style.textContent = ':is(.draggable-modal-cp,.ba-cp-panel) span > i.mt-dev{display:inline-block!important;margin:0 0 0 5px!important;padding:0!important;'
     + 'font-size:12px!important;width:auto!important;height:auto!important;line-height:1!important;color:#b5b5b5!important;cursor:help;vertical-align:0!important}'
-    + '.draggable-modal-cp span > i.mt-dev.mt-dev-own{color:#1da6f4!important}';
+    + ':is(.draggable-modal-cp,.ba-cp-panel) span > i.mt-dev.mt-dev-own{color:#1da6f4!important}';
   document.head.append(style);
+  const OPEN = '.draggable-modal-cp.in, .ba-cp-panel.in';
 
   /** the devices of the editor's menu, in Gridbox's order: [view, name] */
   const devices = () => [...document.querySelectorAll('.responsive-context-menu > span[data-view]')]
@@ -65,7 +67,7 @@
   let last = '';
   const refresh = (force) => {
     const edit = app.edit;
-    const modals = [...document.querySelectorAll('.draggable-modal-cp.in')];
+    const modals = [...document.querySelectorAll(OPEN)];
     const sign = (edit && edit.type) + '|' + app.view + '|' + modals.map((m) => m.id).join(',');
     if (!force && sign === last && edit === refresh.edit) return;
     last = sign;
@@ -80,12 +82,12 @@
   };
 
   // a window opened, another element, another device: looked at twice a second while a window is open
-  setInterval(() => { if (document.querySelector('.draggable-modal-cp.in')) refresh(false); }, 500);
+  setInterval(() => { if (document.querySelector(OPEN)) refresh(false); }, 500);
   // a value changed, Gridbox's undo and redo, its other changes of the element: after Gridbox has written
   // them (its own delay is 300 ms), once for a run of keys or clicks
   let wait = 0;
   const later = (e) => {
-    if (e.type !== 'mouseup' && e.type !== 'keyup' && !(e.target.closest && e.target.closest('.draggable-modal-cp'))) return;
+    if (e.type !== 'mouseup' && e.type !== 'keyup' && !(e.target.closest && e.target.closest('.draggable-modal-cp, .ba-cp-panel'))) return;
     clearTimeout(wait);
     wait = setTimeout(() => refresh(true), 450);
   };

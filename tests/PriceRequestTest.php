@@ -31,6 +31,11 @@ $page = '<ul><li class="item ba-store-app-product active" data-id="815"><div cla
     . '<div class="ba-blog-post ba-store-app-product" data-id="815"></div><div data-id="7" class="ba-store-app-product"></div>';
 $check('tile ids: each once, other classes ignored', PriceRequest::tileIds($page), [815, 3440, 1471, 7]);
 $check('no tiles', PriceRequest::tileIds('<div class="ba-blog-post">x</div>'), []);
+// Gridbox 3 (HasContentWrapperTrait): div.ba-content-wrapper.content-ecommerce-item; the post intro of a page (no such class) is no tile
+$page3 = '<div class="ba-content-wrapper ba-content-sortable ba-border"><h1 class="ba-content-title">P</h1></div>'
+    . '<div class="ba-content-wrapper ba-border ba-shadow ba-border-reset ba-shadow-reset content-ecommerce-item" data-id="1236"><div class="ba-content-options-wrapper"></div></div>';
+$check('G3 tile ids', PriceRequest::tileIds($page3), [1236]);
+$check('G3 tile marked', str_contains(PriceRequest::markTiles($page3, [1236]), 'content-ecommerce-item" data-id="1236" data-mt-choose>'), true);
 $v = fn (array $prices) => json_encode(array_combine(array_map(fn ($i) => (string) (1699006590350 + $i), array_keys($prices)), array_map(fn ($p) => ['price' => $p, 'sale_price' => '', 'default' => false], $prices)));
 $rows = [
     ['product_id' => '815', 'price' => '0', 'variations' => $v(['6616', '7624'])],          // GW Instek GPT-12000: models with prices

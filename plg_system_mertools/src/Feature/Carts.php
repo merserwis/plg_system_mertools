@@ -15,6 +15,7 @@ namespace Merserwis\Plugin\System\MerTools\Feature;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
+use Merserwis\Plugin\System\MerTools\Tool\Tick;
 use Merserwis\Plugin\System\MerTools\Extension\MerTools;
 use Merserwis\Plugin\System\MerTools\Tool\CartCleaner;
 
@@ -56,13 +57,10 @@ final class Carts extends Feature
         if (!$this->cartsOn()) {
             return;
         }
-        $gate = MerTools::cacheBase() . '/mertools-cart-tick';
         $now  = time();
-        if (is_file($gate) && (int) @filemtime($gate) > $now - 3600) {
-            return;
-        }
-        if (!@touch($gate)) {
-            // the cache folder cannot be written: no hourly work at all rather than on every request
+        // one worker at a time, held until the method ends; a cache folder that cannot be written: no hourly work at all
+        $tick = Tick::claim(MerTools::cacheBase() . '/mertools-cart-tick', 3600, $now);
+        if (!$tick) {
             return;
         }
 

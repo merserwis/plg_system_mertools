@@ -2,6 +2,24 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 2.0.0 — 2026-12-09
+
+### 🧩 Works with Gridbox 3 <!-- change -->
+
+MerTools works with Gridbox 3 as well as with Gridbox 2, and finds out by itself which one the site has. Gridbox 3 changed its panel (the lists of apps, products and pages, the windows of settings, the item's form, the editor) and the classes of its pages (store tiles, prices, checkout fields), so every tool that works in them now knows both: the locked apps, the folded fields and the import of products, the discount and Omnibus price lines, the prices on request, the badges, the checkout conditions, the order statuses of the list, the statistics' period, the CSV import, the folder tree of links, the edit history's links to the editor, the dark mode and the page cache's checks of what was changed. After the update to Gridbox 3 nothing needs to be set again.
+
+### 🔒 Locked apps also in Gridbox 3's list of content <!-- change -->
+
+Gridbox 3 deletes apps in its list of content: *Delete* in the toolbar for the apps ticked, also several at once, and *Delete* in a row's context menu. A locked app among them is refused there too, and apps that may be deleted are copied first, as before. Restoring a copied app no longer adds its authors a second time.
+
+### 🧾 Order statuses in Gridbox 3's list of orders <!-- change -->
+
+Gridbox 3's list of orders has no window to change a status. MerTools adds one with the list of statuses, made of Gridbox's own window; the change is written into the order's history as Gridbox's window of an order does.
+
+### ⚙️ Steadier background work <!-- fix -->
+
+The hourly cleaning of carts, the adding of database indexes and the copying of an app before its deletion now run one at a time, so two visits at once never do the same work twice. A page too large for a regular expression no longer comes out empty: the page is shown as Gridbox made it. Image sizes are remembered in a way PHP keeps in memory, so pages with many images are faster.
+
 ## 1.21.4 — 2026-12-04
 
 ### 📅 Google calendars and Jotform forms load on a click <!-- addition -->

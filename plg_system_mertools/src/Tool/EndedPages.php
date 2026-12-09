@@ -91,6 +91,28 @@ final class EndedPages
     {
         $db = $this->db;
         $this->ensureTable();
+        $lock = $db->quote($db->replacePrefix(self::TABLE));
+        try {
+            // one at a time: two saves at once would both plan the same page, and the second, finding the date set,
+            // would delete the note the first made (the date then never taken back)
+            if (!(int) $db->setQuery('SELECT GET_LOCK(' . $lock . ', 5)')->loadResult()) {
+                return 0;
+            }
+        } catch (\Throwable $e) {
+            $lock = null;
+        }
+        try {
+            return $this->syncLocked($words, $now);
+        } finally {
+            if ($lock !== null) {
+                $db->setQuery('SELECT RELEASE_LOCK(' . $lock . ')')->execute();
+            }
+        }
+    }
+
+    private function syncLocked(array $words, string $now): int
+    {
+        $db   = $this->db;
         $kept = [];
         foreach ((array) $db->setQuery('SELECT page_id, ended FROM ' . $db->quoteName(self::TABLE))->loadRowList() as [$id, $date]) {
             $kept[(int) $id] = (string) $date;

@@ -7,12 +7,13 @@
 (() => {
   'use strict';
   const KEY = 'mertools-gridbox-dashboard-range';
-  const select = document.querySelector('.ba-store-statistic-select');
+  // Gridbox 2: .ba-store-statistic-*; Gridbox 3: .ba-stats-*, in its .filter-calendar-wrapper
+  const select = document.querySelector('.ba-store-statistic-select, .ba-stats-select');
   const $ = window.jQuery;
   if (!select || !$) return;
   const hidden = select.querySelector('input[type="hidden"]');
   const text = select.querySelector('input[type="text"]');
-  const wrapper = select.closest('.ba-store-statistic-header-filter-wrapper');
+  const wrapper = select.closest('.ba-store-statistic-header-filter-wrapper, .filter-calendar-wrapper');
   const read = () => {
     try {
       const v = JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -40,12 +41,19 @@
         const filter = page && page.statisticFilter;
         if (page) page.statisticFilter = () => {};
         try {
-          $(hidden).val(saved.type).trigger('change');
+          if (own && select.classList.contains('ba-stats-select') && window.app.statistic) {
+            // Gridbox 3 keeps its request in its module: the range set as its change sets it, without the change
+            hidden.value = saved.type;
+            window.app.statistic.type = saved.type;
+            wrapper.classList.add('ba-custom-store-statistic');
+          } else {
+            $(hidden).val(saved.type).trigger('change');
+          }
         } finally {
           if (page) page.statisticFilter = filter;
         }
         if (own) {
-          wrapper.querySelectorAll('.ba-store-statistic-custom-action input').forEach((input) => {
+          wrapper.querySelectorAll('.ba-store-statistic-custom-action input, .ba-stats-custom-action input').forEach((input) => {
             input.value = input.dataset.key === 'to' ? saved.to : saved.from;
           });
           $(wrapper).trigger('dateUpdated', [saved.from, saved.to]);

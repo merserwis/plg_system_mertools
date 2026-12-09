@@ -37,17 +37,17 @@ final class GoogleFonts
     private const MAGIC = ['woff2' => ['wOF2'], 'woff' => ['wOFF'], 'ttf' => ["\0\1\0\0", 'true'], 'otf' => ['OTTO', "\0\1\0\0"]];
 
     /**
-     * @param string   $root     the site's folder
-     * @param string   $path     the site's path in addresses (Uri::root(true): '' or '/sub')
-     * @param callable(string $url, string $agent, int $timeout): ?string $fetch the body of a 200 answer, null otherwise
-     * @param float    $deadline microtime by which this request stops asking Google
-     */
-    /**
      * A link left to Google that a later view can still replace (out of time, another request downloading the set):
      * a page with it is not kept in the page cache, which would serve it for hours without asking again.
      */
     public bool $pending = false;
 
+    /**
+     * @param string   $root     the site's folder
+     * @param string   $path     the site's path in addresses (Uri::root(true): '' or '/sub')
+     * @param callable(string $url, string $agent, int $timeout): ?string $fetch the body of a 200 answer, null otherwise
+     * @param float    $deadline microtime by which this request stops asking Google
+     */
     public function __construct(private string $root, private string $path, private $fetch, private float $deadline, private ?int $now = null)
     {
     }

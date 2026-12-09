@@ -18,6 +18,11 @@
  *
  * Content added later (filters, "load more", search results) and the product page box emptied by
  * Gridbox are filled as they come; the boxes already filled are left as they are.
+ *
+ * Gridbox 3: a tile (.content-ecommerce-item) of a product without a price has no price box at all, the
+ * text goes where it would be (before the options, which every product's tile has); the product page
+ * shows its prices in div.ba-add-to-cart-price-wrapper, emptied at each redraw, and a price of 0 as
+ * "0,00": a box without a digit other than 0 gets the text.
  */
 (function () {
   'use strict';
@@ -30,7 +35,9 @@
   var TILE = '.ba-blog-post-add-to-cart-wrapper';   // price and button of a product in a list or slider
   var PAGE = '.ba-add-to-cart-price';               // price of the product page ("Add to cart" element)
   var OMNIBUS = '.omnibus_info';                    // "lowest price of the last 30 days" (Omnibus plugin)
-  var ALL = TILE + ',' + PAGE + ',' + OMNIBUS;
+  var TILE3 = '.content-ecommerce-item';            // Gridbox 3: a product in a list or slider
+  var PAGE3 = 'div.ba-add-to-cart-price-wrapper';   // Gridbox 3: the prices of the product page
+  var ALL = TILE + ',' + PAGE + ',' + OMNIBUS + ',' + TILE3 + ',' + PAGE3;
 
   function make(tag, cls, text) {
     var el = document.createElement(tag);
@@ -65,7 +72,7 @@
     var s = settings(item);
     if (s) return !(s.desktop && s.desktop.store && s.desktop.store.price === false);
     if (window.gridboxItems) return true; // Gridbox shows prices when an element has no settings
-    return !!item.querySelector('.ba-blog-post-add-to-cart-price:not(.mt-price-request)');
+    return !!item.querySelector('.ba-blog-post-add-to-cart-price:not(.mt-price-request), .ba-content-price-wrapper:not(.mt-price-request)');
   }
 
   /** The product page: a model to choose while none is chosen and some model has a price. */
@@ -90,8 +97,25 @@
     box.insertBefore(price, box.firstChild);
   }
 
+  function fillTile3(tile) {
+    var options = tile.querySelector('.ba-content-options-wrapper');
+    if (!options || tile.querySelector('.ba-content-price-wrapper') || !pricesShown(tile)) return;
+    var wrap = make('div', 'ba-content-price-wrapper mt-price-request');
+    wrap.appendChild(make('div', 'ba-content-price', tile.closest('[data-mt-choose]') ? CHOOSE : cfg.text));
+    options.parentNode.insertBefore(wrap, options);
+  }
+
+  function fillPage3(box) {
+    if (box.querySelector('.mt-price-request') || /[1-9]/.test(box.textContent)) return;
+    var price = make('div', 'ba-add-to-cart-price mt-price-request');
+    price.appendChild(make('span', 'ba-add-to-cart-price-value', pageText(box)));
+    box.textContent = '';
+    box.appendChild(price);
+  }
+
   function fillPage(box) {
-    if (box.firstElementChild) return;
+    // its wrapper of Gridbox 3 may have been filled already (fillPage3 replaces this one)
+    if (!box.isConnected || box.firstElementChild || box.parentNode.matches(PAGE3)) return;
     var wrap = make('span', 'ba-add-to-cart-price-wrapper mt-price-request');
     wrap.appendChild(make('span', 'ba-add-to-cart-price-value', pageText(box)));
     box.appendChild(wrap);
@@ -105,6 +129,8 @@
 
   function fill(box) {
     if (box.matches(TILE)) fillTile(box);
+    else if (box.matches(TILE3)) fillTile3(box);
+    else if (box.matches(PAGE3)) fillPage3(box);
     else if (box.matches(PAGE)) fillPage(box);
     else checkOmnibus(box);
   }
@@ -121,7 +147,8 @@
       for (var i = 0; i < records.length; i++) {
         var r = records[i];
         // Gridbox empties the product page box and puts a price back only when there is one
-        if (r.target.nodeType === 1 && r.target.matches(PAGE)) fillPage(r.target);
+        if (r.target.nodeType === 1 && r.target.matches(PAGE3)) fillPage3(r.target);
+        else if (r.target.nodeType === 1 && r.target.matches(PAGE)) fillPage(r.target);
         for (var j = 0; j < r.addedNodes.length; j++) {
           var node = r.addedNodes[j];
           if (node.nodeType === 1 && !node.classList.contains('mt-price-request')) scan(node);

@@ -12,11 +12,33 @@ $check = function (string $label, $got, $exp) use (&$fail) {
     printf("%s %-60s %s\n", $ok ? 'OK ' : 'FAIL', $label, $ok ? '' : 'got=' . var_export($got, true) . ' exp=' . var_export($exp, true));
 };
 
+$parts = sys_get_temp_dir() . '/mt-parts-' . getmypid();
+@mkdir($parts);
+foreach (['old.jsonl.gz.part' => 2 * 86400, 'new.jsonl.gz.part' => 60, 'old.jsonl.gz' => 2 * 86400] as $name => $age) {
+    touch($parts . '/' . $name, time() - $age);
+}
+$check('a copy never finished: removed after a day', [AppGuard::dropParts($parts, time() - 86400), array_values(array_diff(scandir($parts), ['.', '..']))],
+    [1, ['new.jsonl.gz.part', 'old.jsonl.gz']]);
+array_map('unlink', glob($parts . '/*'));
+rmdir($parts);
+$check('the same row: every value', AppGuard::same(['id' => 5, 'page_id' => '7', 'author_id' => '2', 'extra' => 'x'], ['id' => '5', 'page_id' => '7', 'author_id' => '2']), true);
+$check('another row with the id', AppGuard::same(['id' => 5, 'page_id' => '7', 'author_id' => '3'], ['id' => '5', 'page_id' => '7', 'author_id' => '2']), false);
+$check('NULL is not an empty text', AppGuard::same(['id' => 5, 'note' => null], ['id' => '5', 'note' => '']), false);
 $check('X of a card is a deletion', AppGuard::isDeleteTask('pages.deleteGridboxAppItem'), true);
 $check('toolbar delete is a deletion', AppGuard::isDeleteTask(' Pages.DeleteApp '), true);
 $check('apps.deleteApp is a deletion', AppGuard::isDeleteTask('apps.deleteApp'), true);
 $check('trash of pages is not', AppGuard::isDeleteTask('pages.addTrash'), false);
 $check('category delete is not', AppGuard::isDeleteTask('apps.deleteCategory'), false);
+$check('G3: Delete in the list of apps', AppGuard::isDeleteTask('content.delete'), true);
+$check('G3: Delete in the menu of an app', AppGuard::isDeleteTask('content.contextDelete'), true);
+$check('G3: a category deletion is not', AppGuard::isDeleteTask('app.deleteCategory'), false);
+$check('G2 ids: blog', AppGuard::deleteIds('pages.deleteGridboxAppItem', ['blog' => 5, 'cid' => ['9']]), [5]);
+$check('G3 ids: the menu of one', AppGuard::deleteIds('content.contextDelete', ['context-item' => '7', 'blog' => 5]), [7]);
+$check('G3 ids: the ticked ones', AppGuard::deleteIds('content.delete', ['cid' => ['3', '3', ' 8']]), [3, 8]);
+$check('G3 ids: anything but numbers refused (Gridbox puts cid into SQL)', AppGuard::deleteIds('content.delete', ['cid' => ['3', '0 OR 1=1']]), null);
+$check('G3 ids: negative refused', AppGuard::deleteIds('content.delete', ['cid' => ['-1']]), null);
+$check('G3 ids: an array inside refused', AppGuard::deleteIds('content.delete', ['cid' => [['3']]]), null);
+$check('G3 ids: none ticked', AppGuard::deleteIds('content.delete', ['cid' => []]), []);
 
 $check('locked by default', AppGuard::deletable(3, true, []), false);
 $check('chosen app may go', AppGuard::deletable(3, true, ['3', '7']), true);
@@ -76,5 +98,8 @@ $check('row comes back whole', AppGuard::decodeRow($back['r']), $row);
 $check('plain row stays plain', json_decode(AppGuard::encodeRow('#__x', ['a' => 'b/c']), true)['r'], ['a' => 'b/c']);
 $check('number from JSON as string', AppGuard::decodeRow(['n' => 7]), ['n' => '7']);
 
+$check('own folder: copies, one being written and the guards', AppGuard::ownFolder(['.', '..', '.htaccess', 'index.html', 'web.config', 'app-7-sklep-20261209-101500-0123456789abcdef0123456789abcdef.jsonl.gz', 'app-7-sklep-20261209-101500-0123456789abcdef0123456789abcdef.jsonl.gz.part']), true);
+$check('a folder of the site (images): not its own, no deny-all .htaccess put there', AppGuard::ownFolder(['.', '..', 'app-7-sklep-20261209-101500-0123456789abcdef0123456789abcdef.jsonl.gz', 'logo.png']), false);
+$check('an empty folder: its own', AppGuard::ownFolder(['.', '..']), true);
 echo $fail === 0 ? "\nALL PASS\n" : "\n$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);

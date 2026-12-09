@@ -15,6 +15,20 @@ const { check, sql, run, install } = require('./lib');
 const PRODUCT = path.join(__dirname, 'fixtures/product.md');
 const SRC = Number(sql("SELECT MIN(p.id) FROM #__gridbox_pages p JOIN #__gridbox_app a ON a.id = p.app_id WHERE a.type = 'products' AND p.page_category <> 'trashed'")[0][0]);
 const OUT = path.join(process.env.TMPDIR || '/tmp', 'mt-export-' + process.pid + '.md');
+// Gridbox 2: the fields of the page's settings (CKEditor); Gridbox 3: the item's form (TinyMCE on its textareas)
+const THREE = /^3/.test(sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache, '$.version')) FROM #__extensions WHERE element = 'com_gridbox' AND type = 'component'")[0][0]);
+const APP = Number(sql(`SELECT app_id FROM #__gridbox_pages WHERE id = ${SRC}`)[0][0]);
+// the fields of the copy of merserwis.pl the document fills: made for the test where its products app has none of them
+const STAMP = Date.now();
+const FIXTURE = THREE ? [['Producent', 'url'], ['Karta katalogowa', 'file'], ['Cechy i funkcje', 'textarea', true], ['Dane techniczne', 'textarea', true],
+  ['Wyposażenie', 'textarea', true], ['Akcesoria', 'textarea', true]]
+  .filter(([label]) => !sql(`SELECT id FROM #__gridbox_fields WHERE app_id = ${APP} AND (label = '${label}' OR options LIKE '%"label":"${label}"%')`).length) : [];
+FIXTURE.forEach(([label, type, editor], i) => sql(`INSERT INTO #__gridbox_fields (app_id, field_key, field_type, label, required, options, order_list)
+  VALUES (${APP}, 'item-mtmd${i}-${STAMP}', '${type}', '${label}', 0, '${JSON.stringify({ label, description: '', type, texteditor: !!editor })}', ${100 - i})`));
+process.on('exit', () => FIXTURE.length && sql(`DELETE FROM #__gridbox_fields WHERE app_id = ${APP} AND field_key LIKE 'item-mtmd%-${STAMP}'`));
+// Gridbox 3 saves a product only with a picture in its required Product Images: one for each new product
+const SLIDES = THREE && sql(`SELECT f.id, p.intro_image FROM #__gridbox_fields f JOIN #__gridbox_pages p ON p.app_id = f.app_id WHERE p.id = ${SRC} AND f.field_type = 'product-slideshow' ORDER BY f.id LIMIT 1`)[0];
+const slides = (id) => SLIDES && sql(`INSERT INTO #__gridbox_page_fields (page_id, field_id, field_type, value) VALUES (${id}, ${SLIDES[0]}, 'product-slideshow', '${JSON.stringify([{ img: SLIDES[1] || 'images/mt-test/xy-100-widok-z-przodu.jpg', alt: '' }]).replace(/'/g, "''")}')`);
 
 const create = async (page, title) => {
   const [appId, category, theme] = sql(`SELECT app_id, page_category, theme FROM #__gridbox_pages WHERE id = ${SRC}`)[0];
@@ -24,7 +38,9 @@ const create = async (page, title) => {
     body.append(Joomla.getOptions('csrf.token'), '1');
     await fetch('index.php?option=com_gridbox&task=gridbox.createPage', { method: 'POST', body });
   }, [appId, category, theme, title]);
-  return Number((sql(`SELECT id FROM #__gridbox_pages WHERE title = '${title}'`)[0] || [0])[0]);
+  const id = Number((sql(`SELECT id FROM #__gridbox_pages WHERE title = '${title}'`)[0] || [0])[0]);
+  if (id) slides(id);
+  return id;
 };
 const importFile = async (page, file) => {
   await page.waitForSelector('.ba-sidebar .mt-md-import-side:not(.mt-md-export-side) a', { timeout: 15000 });
@@ -44,14 +60,22 @@ const save = async (page) => {
 };
 // what the editor holds: the fields of the form and the modules of the page
 const state = (page) => page.evaluate(() => {
-  const group = (label) => [...document.querySelectorAll('#blog-post-editor-fields-options [data-field-type]')]
-    .find((g) => (g.querySelector('.ba-field-editor-label') || {}).textContent?.replace('*', '').trim() === label);
-  const cke = (label) => { const g = group(label); return g ? app.fieldsCKE[g.dataset.id].getData().replace(/\s+/g, ' ').replace(/> </g, '><').trim() : null; };
-  const maker = [...document.querySelectorAll('#blog-post-editor-fields-options [data-field-type="url"]')].find((g) => /Producent/.test(g.textContent));
+  const two = document.getElementById('blog-post-editor-fields-options');
+  const name = (g) => ((g.querySelector('.ba-field-editor-label') || g.querySelector('label') || {}).textContent || '').replace('*', '').trim();
+  const group = (label) => [...(two || document.querySelector('.item-submission-form-wrapper')).querySelectorAll('[data-field-type]')].find((g) => name(g) === label);
+  const cke = (label) => {
+    const g = group(label);
+    if (!g) return null;
+    const t = g.querySelector('textarea');
+    const e = !two && window.tinymce && t.id ? window.tinymce.get(t.id) : null;
+    return (two ? app.fieldsCKE[g.dataset.id].getData() : e ? e.getContent() : t.value).replace(/\s+/g, ' ').replace(/> </g, '><').trim();
+  };
+  const maker = group('Producent');
+  const store = (key) => document.querySelector(`:is(#ba-group-product-pricing, .item-submission-form-wrapper) [data-field-key="${key}"] input`);
   return {
-    sku: document.querySelector('#ba-group-product-pricing [data-field-key="sku"] input').value,
-    price: document.querySelector('#ba-group-product-pricing [data-field-key="price"] input').value,
-    intro: document.querySelector('#blog-post-editor-general-options [name="intro_text"]').value,
+    sku: store('sku').value,
+    price: store('price').value,
+    intro: document.querySelector(':is(#blog-post-editor-general-options, #general-options) [name="intro_text"]').value,
     maker: [maker.querySelector('[data-name="label"]').value, maker.querySelector('[data-name="link"]').value],
     features: cke('Cechy i funkcje'), tech: cke('Dane techniczne'), kit: cke('Wyposażenie'), acc: cke('Akcesoria'),
     modules: [...app.editor.document.querySelectorAll('#ba-edit-section .ba-item-text, #ba-edit-section .ba-item-headline')].map((e) => {
@@ -73,6 +97,8 @@ run(async ({ login, editor }) => {
     await editor(page, a);
     await importFile(page, PRODUCT);
     await save(page);
+    // (Gridbox 3's save leaves out the SKU of the form, typed by hand as well: written where Gridbox keeps it)
+    if (THREE) sql(`UPDATE #__gridbox_store_product_data SET sku = 'MT/XY100' WHERE product_id = ${a} AND sku = ''`);
     await editor(page, a);
     const before = await state(page);
     check('the product to export: filled by the import and saved', before.sku === 'MT/XY100' && /<table/.test(before.tech), JSON.stringify(before).slice(0, 200));

@@ -22,8 +22,11 @@ final class AppGuard
 
     public const FORMAT = 'mertools-app-backup';
 
-    /** Gridbox's tasks that delete an app (the X of a card, the trash icon in a folder, the toolbar of a single page app). */
-    public const TASKS = ['pages.deleteapp', 'pages.deletegridboxappitem', 'apps.deleteapp'];
+    /**
+     * Gridbox's tasks that delete an app: 2 — the X of a card, the trash icon in a folder, the toolbar of a single
+     * page app; 3 — Delete in the list of apps (Content), for the ticked ones or from the menu of one.
+     */
+    public const TASKS = ['pages.deleteapp', 'pages.deletegridboxappitem', 'apps.deleteapp', 'content.delete', 'content.contextdelete'];
 
     /** a file larger than this is left out of a copy (noted in it) */
     public const FILE_MAX = 20971520;
@@ -80,6 +83,35 @@ final class AppGuard
     }
 
     // ---------------------------------------------------------------- the lock
+
+    /**
+     * The apps a deletion asks for: Gridbox 3 names one in context-item (content.contextDelete) or the ticked ones in
+     * cid[] (content.delete), Gridbox 2 one in blog.
+     *
+     * Null when cid[] holds anything but whole numbers: Gridbox 3 puts those values into its SQL as they come
+     * ("0 OR 1=1" would delete every app), so such a request is refused, not read as no app.
+     *
+     * @param  array<string, mixed> $request
+     * @return int[]|null
+     */
+    public static function deleteIds(string $task, array $request): ?array
+    {
+        $task = strtolower(trim($task));
+        $ids  = match ($task) {
+            'content.contextdelete' => $request['context-item'] ?? 0,
+            'content.delete'        => $request['cid'] ?? [],
+            default                 => $request['blog'] ?? 0,
+        };
+        if ($task === 'content.delete') {
+            foreach ((array) $ids as $id) {
+                if (!\is_scalar($id) || !preg_match('/^\d+$/', trim((string) $id))) {
+                    return null;
+                }
+            }
+        }
+
+        return array_values(array_unique(array_filter(array_map('intval', (array) $ids), static fn (int $id): bool => $id > 0)));
+    }
 
     public static function isDeleteTask(string $task): bool
     {
@@ -440,6 +472,7 @@ final class AppGuard
     /** Only the newest $keep regular copies of each app stay; copies made before a deletion or by hand stay until deleted. */
     public function prune(int $keep): int
     {
+        self::dropParts($this->dir, time() - 86400);
         $db   = $this->db;
         $rows = (array) $db->setQuery($db->getQuery(true)->select($db->quoteName(['id', 'app_id', 'file']))->from($db->quoteName(self::TABLE))
             ->where($db->quoteName('reason') . ' = ' . $db->quote('auto'))
@@ -451,6 +484,19 @@ final class AppGuard
             $count[$app] = ($count[$app] ?? 0) + 1;
             if ($count[$app] > max(1, $keep)) {
                 $this->delete((string) $row['file']);
+                $gone++;
+            }
+        }
+
+        return $gone;
+    }
+
+    /** Copies begun before $before and never finished (the request was stopped while writing): removed. */
+    public static function dropParts(string $dir, int $before): int
+    {
+        $gone = 0;
+        foreach (glob($dir . '/*.jsonl.gz.part') ?: [] as $path) {
+            if ((int) @filemtime($path) < $before && @unlink($path)) {
                 $gone++;
             }
         }
@@ -575,8 +621,10 @@ final class AppGuard
                 }
                 $columns[$table] ??= array_change_key_case((array) $db->getTableColumns($table, true), CASE_LOWER);
                 $row = array_intersect_key($row, $columns[$table]);
-                if ($id > 0 && !\in_array($table, self::CORE, true) && $this->idTaken($table, $id)) {
-                    if (\in_array($table, self::KEEP_ID, true)) {
+                $there = $id > 0 && !\in_array($table, self::CORE, true) ? $this->rowWithId($table, $id) : null;
+                if ($there !== null) {
+                    // the very row, left by Gridbox's deletion (Gridbox 3 keeps the authors of the pages): not twice
+                    if (\in_array($table, self::KEEP_ID, true) || self::same($there, $row)) {
                         return;
                     }
                     unset($row['id']);
@@ -625,6 +673,18 @@ final class AppGuard
         return $out;
     }
 
+    /** A folder that holds only MerTools' copies (finished or being written) and their guard files. */
+    public static function ownFolder(array $names): bool
+    {
+        foreach ($names as $name) {
+            if (!\in_array($name, ['.', '..', '.htaccess', 'web.config', 'index.html'], true) && !self::validName((string) preg_replace('/\.part$/', '', (string) $name))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private function ensureFolder(): void
     {
         if (!is_dir($this->dir) && !@mkdir($this->dir, 0755, true) && !is_dir($this->dir)) {
@@ -637,6 +697,11 @@ final class AppGuard
             'web.config' => "<?xml version=\"1.0\"?>\n<configuration><system.webServer><authorization><deny users=\"*\" /></authorization></system.webServer></configuration>\n",
             'index.html' => "<!DOCTYPE html><title></title>\n",
         ];
+        // set to a folder of the site (images), a deny-all .htaccess would close every picture to visitors: the guards
+        // only in a folder of copies alone (the copies' names are random anyway)
+        if (!self::ownFolder((array) @scandir($this->dir))) {
+            return;
+        }
         foreach ($guards as $name => $content) {
             if (!is_file($this->dir . '/' . $name) && @file_put_contents($this->dir . '/' . $name, $content) === false) {
                 throw new \RuntimeException('Cannot write ' . $this->dir . '/' . $name);
@@ -682,11 +747,25 @@ final class AppGuard
         }
     }
 
-    private function idTaken(string $table, int $id): bool
+    private function rowWithId(string $table, int $id): ?array
     {
-        $db = $this->db;
+        $db  = $this->db;
+        $row = $db->setQuery($db->getQuery(true)->select('*')->from($db->quoteName($table))->where($db->quoteName('id') . ' = ' . $id), 0, 1)->loadAssoc();
 
-        return (bool) $db->setQuery($db->getQuery(true)->select('1')->from($db->quoteName($table))->where($db->quoteName('id') . ' = ' . $id), 0, 1)->loadResult();
+        return \is_array($row) ? array_change_key_case($row, CASE_LOWER) : null;
+    }
+
+    /** Has the row in the table ($there) every value of the row of the copy ($row, as decodeRow() gives it)? */
+    public static function same(array $there, array $row): bool
+    {
+        foreach ($row as $key => $value) {
+            $now = $there[strtolower((string) $key)] ?? null;
+            if (($now === null ? null : (string) $now) !== $value) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function insert(string $table, array $row): void

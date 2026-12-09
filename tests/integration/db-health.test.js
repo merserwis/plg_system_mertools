@@ -67,6 +67,12 @@ run(async ({ login }) => {
     check('the table with the token column not converted, the column as it was', collation(BIN) === 'utf8mb4_general_ci' && tokenCol() === 'utf8mb4_bin', collation(BIN) + ' ' + tokenCol());
 
     // the leftover assets
+    // rows a module, page or article has not: a copy of a site may lack some from the start (pages made without one)
+    const missing = () => sql(`SELECT
+      (SELECT COUNT(*) FROM #__modules m LEFT JOIN #__assets a ON a.name = CONCAT('com_modules.module.', m.id) WHERE m.asset_id > 0 AND a.id IS NULL),
+      (SELECT COUNT(*) FROM #__gridbox_pages p LEFT JOIN #__assets a ON a.name = CONCAT('com_gridbox.page.', p.id) WHERE a.id IS NULL),
+      (SELECT COUNT(*) FROM #__content c LEFT JOIN #__assets a ON a.name = CONCAT('com_content.article.', c.id) WHERE a.id IS NULL)`)[0].map(Number);
+    const missingBefore = missing();
     const before = Number(sql('SELECT COUNT(*) FROM #__assets')[0][0]);
     await admin.evaluate(() => document.querySelector('.mt-dbhealth [data-mt-dbh="assets"]').click());
     await admin.waitForFunction(() => /alert-(success|danger)/.test(document.querySelector('.mt-dbhealth').innerHTML) && !/(Trwa|Working):/.test(document.querySelector('.mt-dbhealth').textContent), null, { timeout: 120000 });
@@ -75,11 +81,7 @@ run(async ({ login }) => {
     const left = Number(sql(`SELECT COUNT(*) FROM #__assets a LEFT JOIN #__modules m ON m.id = CAST(SUBSTRING(a.name, 20) AS UNSIGNED) WHERE a.name LIKE 'com\\_modules.module.%' AND m.id IS NULL`)[0][0]);
     check('leftover rows deleted, none of modules left', after < before && left === 0, `${before} -> ${after}, left ${left}; ${said}`);
     check('the tree of assets still right (lft/rgt)', treeRight());
-    const missing = sql(`SELECT
-      (SELECT COUNT(*) FROM #__modules m LEFT JOIN #__assets a ON a.name = CONCAT('com_modules.module.', m.id) WHERE m.asset_id > 0 AND a.id IS NULL),
-      (SELECT COUNT(*) FROM #__gridbox_pages p LEFT JOIN #__assets a ON a.name = CONCAT('com_gridbox.page.', p.id) WHERE a.id IS NULL),
-      (SELECT COUNT(*) FROM #__content c LEFT JOIN #__assets a ON a.name = CONCAT('com_content.article.', c.id) WHERE a.id IS NULL)`)[0].map(Number);
-    check('every module, Gridbox page and article keeps its row', missing.every((x) => x === 0), JSON.stringify(missing));
+    check('every module, Gridbox page and article keeps its row (none missing that had one)', JSON.stringify(missing()) === JSON.stringify(missingBefore), JSON.stringify([missingBefore, missing()]));
     check('the panel says no leftover rows now', await admin.evaluate(() => /(Brak wierszy|No permission rows)/.test(document.querySelector('.mt-dbhealth').textContent)));
 
     // OPTIMIZE of a table with free space (its own button)

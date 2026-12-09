@@ -21,6 +21,7 @@ const { URL_, check, sql, run, install } = require('./lib');
 
 const PLUGIN = "element = 'mertools' AND folder = 'system' AND type = 'plugin'";
 const params = sql(`SELECT params FROM #__extensions WHERE ${PLUGIN}`)[0][0];
+const THREE = /^3/.test(sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache, '$.version')) FROM #__extensions WHERE element = 'com_gridbox' AND type = 'component'")[0][0]);
 const site = sql('SELECT id, header_code, body_code, compress_js FROM #__gridbox_website LIMIT 1')[0];
 const { C } = require('./lib');
 const { execFileSync } = require('child_process');
@@ -57,7 +58,9 @@ run(async ({ login }) => {
     page.on('pageerror', (e) => check('no script error on ' + page.url(), false, e.message));
     return page;
   };
-  const state = (page) => page.evaluate(() => {
+  // measured once the window's entry (mtc-up, .3 s) is over
+  const state = (page) => page.evaluate(async () => {
+    await Promise.all(document.getAnimations().map((x) => x.finished.catch(() => {})));
     const box = document.querySelector('.mtc-box');
     const root = document.querySelector('.mtc');
     const r = box && box.getBoundingClientRect();
@@ -70,7 +73,8 @@ run(async ({ login }) => {
       termsfeed: /cookie-consent\.js|cookieconsent\.run|TermsFeed/.test(document.documentElement.innerHTML),
       open: !!root && !root.hidden,
       box: r ? { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } : null,
-      vw: innerWidth, vh: innerHeight,
+      // the width the window's layer has (Gridbox 3 keeps the scrollbar's gutter: scrollbar-gutter: stable)
+      vw: (document.querySelector('.mtc') || document.documentElement).getBoundingClientRect().width, vh: innerHeight,
       // the gaps title → text → buttons (Gridbox's theme zeroes the margins of h2 and p on its body)
       gaps: (() => { const g = (s) => { const e = document.querySelector(s); return e && e.getBoundingClientRect(); }, t = g('.mtc-title'), x = g('.mtc-text'), b = g('.mtc-btns');
         return t && x && b ? [Math.round(x.top - t.bottom), Math.round(b.top - x.bottom)] : null; })(),
@@ -103,12 +107,13 @@ run(async ({ login }) => {
     check('…and no update yet (no choice)', !/"update"/.test(s.gtm || ''), s.gtm);
     check('pixel waits for marketing', s.held === 1 && s.pixel === 0, JSON.stringify([s.held, s.pixel]));
     check('a necessary script runs before any choice', s.need === 1, String(s.need));
-    check('Gridbox joins the site\'s scripts (compress_js)', s.bundled, '');
+    // Gridbox 3 joins no scripts, compress_js or not
+    if (!THREE) check('Gridbox joins the site\'s scripts (compress_js)', s.bundled, '');
     check('…but the held local tracker is not in its bundle: not run', s.local === 0, String(s.local));
     check('pixel <noscript> taken out', !s.noscriptPixel, '');
     check('TermsFeed taken out', !s.termsfeed, '');
     check('window open, a modal dialog', s.open && s.role === 'dialog' && s.modal === 'true', JSON.stringify(s));
-    check('…in the centre', s.box && Math.abs(s.box.x + s.box.w / 2 - s.vw / 2) < 3 && Math.abs(s.box.y + s.box.h / 2 - s.vh / 2) < 3, JSON.stringify(s.box));
+    check('…in the centre', s.box && Math.abs(s.box.x + s.box.w / 2 - s.vw / 2) < 3 && Math.abs(s.box.y + s.box.h / 2 - s.vh / 2) < 3, JSON.stringify([s.box, s.vw, s.vh]));
     check('…large (at least 560 px wide)', s.box && s.box.w >= 560, JSON.stringify(s.box));
     check('…over a dimmed page', s.dimTop === 'mtc-dim', s.dimTop);
     check('…the text 16 px under the title, the buttons 24 px under it', s.gaps && s.gaps[0] === 16 && s.gaps[1] === 24, JSON.stringify(s.gaps));
@@ -125,7 +130,7 @@ run(async ({ login }) => {
     check('reject: kept in the cookie', /^f0t0m0\.\d+$/.test(cookieOf(s)), s.cookie);
     check('reject: denied passed on', s.dl.some((x) => /"consent","update",\{"ad_storage":"denied"/.test(x)), s.dl.join('\n'));
     check('reject: pixel still waiting', s.pixel === 0, String(s.pixel));
-    check('reject: the cookie button shown', s.reopen === 'Ustawienia plików cookie', String(s.reopen));
+    check('reject: the cookie button shown', ['Ustawienia plików cookie', 'Cookie settings'].includes(s.reopen), String(s.reopen));
     await p.waitForTimeout(1800);
     const clash = await p.evaluate(() => {
       const me = document.querySelector('.mtc-re').getBoundingClientRect();

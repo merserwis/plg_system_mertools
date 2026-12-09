@@ -25,6 +25,7 @@ use Merserwis\Plugin\System\MerTools\Tool\Badges;
 use Merserwis\Plugin\System\MerTools\Tool\CheckoutLogic;
 use Merserwis\Plugin\System\MerTools\Tool\Feed;
 use Merserwis\Plugin\System\MerTools\Tool\History;
+use Merserwis\Plugin\System\MerTools\Tool\GridboxStamp;
 use Merserwis\Plugin\System\MerTools\Tool\Omnibus;
 use Merserwis\Plugin\System\MerTools\Tool\OmnibusStore;
 use Merserwis\Plugin\System\MerTools\Tool\PriceRequest;
@@ -150,7 +151,7 @@ final class Shop extends Feature
                 return $html;
             }
             $rows = (array) $db->setQuery('SELECT b.title, b.color, b.type FROM ' . $db->quoteName('#__gridbox_store_badges_map', 'bm') . ' JOIN '
-                . $db->quoteName('#__gridbox_store_badges', 'b') . ' ON b.id = bm.badge_id WHERE bm.product_id = ' . $id . ' ORDER BY bm.order_list, bm.id')->loadAssocList();
+                . $db->quoteName('#__gridbox_store_badges', 'b') . ' ON b.id = bm.badge_id WHERE bm.product_id = ' . $id . $this->shownBadges() . ' ORDER BY bm.order_list, bm.id')->loadAssocList();
             $variations = (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__gridbox_store_product_variations_map') . ' WHERE product_id = ' . $id)->loadResult() > 0;
         } catch (\Throwable $e) {
             return $html;
@@ -186,7 +187,7 @@ final class Shop extends Feature
      */
     public function tileSaleBadges(string $html): string
     {
-        if (!str_contains($html, 'ba-blog-post-badge') || !($ids = PriceRequest::tileIds($html))) {
+        if ((!str_contains($html, 'ba-blog-post-badge') && !str_contains($html, 'ba-content-badge')) || !($ids = PriceRequest::tileIds($html))) {
             return $html;
         }
         try {
@@ -194,7 +195,7 @@ final class Shop extends Feature
             $in   = implode(',', array_map('intval', $ids));
             $rows = (array) $db->setQuery('SELECT d.product_id, d.price, d.sale_price, d.variations FROM ' . $db->quoteName('#__gridbox_store_product_data', 'd')
                 . ' WHERE d.product_id IN (' . $in . ') AND EXISTS (SELECT 1 FROM ' . $db->quoteName('#__gridbox_store_badges_map', 'bm') . ' JOIN '
-                . $db->quoteName('#__gridbox_store_badges', 'b') . ' ON b.id = bm.badge_id WHERE bm.product_id = d.product_id AND b.type = ' . $db->quote('sale') . ')')
+                . $db->quoteName('#__gridbox_store_badges', 'b') . ' ON b.id = bm.badge_id WHERE bm.product_id = d.product_id AND b.type = ' . $db->quote('sale') . $this->shownBadges() . ')')
                 ->loadAssocList('product_id');
             $texts = [];
             foreach ($this->salePercents($rows) as $id => $percents) {
@@ -459,13 +460,11 @@ final class Shop extends Feature
         return PriceRequest::markTiles($html, PriceRequest::chooseIds($rows));
     }
 
-    private function omnibusStore(): OmnibusStore
-    {
-        return self::newOmnibusStore();
-    }
-
-    /** The price history, with the guest's access levels and the site's time zone (Gridbox's sales follow both). */
-    /** @param ?int[] $levels the access levels whose sales count (null: a guest's) */
+    /**
+     * The price history, with the guest's access levels and the site's time zone (Gridbox's sales follow both).
+     *
+     * @param ?int[] $levels the access levels whose sales count (null: a guest's)
+     */
     public static function newOmnibusStore(?array $levels = null): OmnibusStore
     {
         try {
@@ -483,10 +482,13 @@ final class Shop extends Feature
      */
     public static function omnibusNext(array $result): void
     {
+        $file = MerTools::cacheBase() . '/mertools-omnibus-next';
         if (!empty($result['busy'])) {
+            // another sync held the lock and may have read the prices before this change: the next page view syncs again
+            @touch($file, time());
+
             return;
         }
-        $file = MerTools::cacheBase() . '/mertools-omnibus-next';
         if (!empty($result['next'])) {
             @touch($file, (int) $result['next']);
         } elseif (is_file($file)) {
@@ -503,7 +505,9 @@ final class Shop extends Feature
         $html = Omnibus::dropPluginLines(Omnibus::dropScript($html, Omnibus::SCRIPT));
         $input = $this->plugin->app()->getInput();
         $page  = $input->getCmd('option') === 'com_gridbox' && $input->getCmd('view') === 'page' ? $input->getInt('id') : 0;
-        $tiles = Omnibus::lists($this->plugin->params) && str_contains($html, 'ba-blog-post-add-to-cart-sale-price-wrapper') ? PriceRequest::tileIds($html) : [];
+        // a sale price in a list: Gridbox 2's ba-blog-post-add-to-cart-sale-price-wrapper, 3's ba-content-price-sale
+        $tiles = Omnibus::lists($this->plugin->params) && (str_contains($html, 'ba-blog-post-add-to-cart-sale-price-wrapper') || str_contains($html, 'ba-content-price-sale'))
+            ? PriceRequest::tileIds($html) : [];
         if ((!$page || !str_contains($html, 'ba-add-to-cart-price')) && !$tiles) {
             return $html;
         }
@@ -515,7 +519,7 @@ final class Shop extends Feature
                 return $html;
             }
             $this->plugin->loadLanguage();
-            $store    = $this->omnibusStore();
+            $store    = self::newOmnibusStore();
             $template = Omnibus::template($this->plugin->params, $this->plugin->translate('PLG_SYSTEM_MERTOOLS_OMNIBUS_TEXT_DEFAULT'));
             $currency = $shown['format'] ?? $this->plugin->storeCurrency();
             $convert  = static fn (array $prices): array => $shown['format'] === null ? $prices
@@ -577,18 +581,16 @@ final class Shop extends Feature
             . $db->quote($service))->loadResult();
     }
 
-    /** The settings of Gridbox's store (#__gridbox_api, service "store"), read once. */
+    /** Gridbox 3 shows only its published badges (a column Gridbox 2 has not): the condition, or '' without it. */
+    private function shownBadges(): string
+    {
+        return GridboxStamp::three() ? ' AND b.published = 1' : '';
+    }
+
+    /** The settings of Gridbox's store (StoreCurrency::load()), read once. */
     private function store(): array
     {
-        static $store = null;
-        if ($store === null) {
-            $db    = Factory::getContainer()->get(DatabaseInterface::class);
-            $store = json_decode((string) $db->setQuery('SELECT ' . $db->quoteName('key') . ' FROM ' . $db->quoteName('#__gridbox_api')
-                . ' WHERE service = ' . $db->quote('store'))->loadResult(), true);
-            $store = \is_array($store) ? $store : [];
-        }
-
-        return $store;
+        return StoreCurrency::load(Factory::getContainer()->get(DatabaseInterface::class));
     }
 
     /**
@@ -666,7 +668,7 @@ final class Shop extends Feature
             @touch($gate);
         }
         try {
-            $result = $this->omnibusStore()->sync();
+            $result = self::newOmnibusStore()->sync();
             self::omnibusNext($result);
             if (($result['changed'] ?? 0) > 0 && ($this->plugin->speed()->pageCacheOn() || $this->plugin->speed()->dataCacheOn())) {
                 $this->plugin->speed()->pageCache()->purge(false);

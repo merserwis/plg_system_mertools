@@ -52,10 +52,15 @@ const run = async (body) => {
   const editor = async (page, id) => {
     const url = URL_ + '/index.php?option=com_gridbox&view=editor&tmpl=component&id=' + id;
     await page.goto(url, { waitUntil: 'load', timeout: 90000 });
-    if (await page.$('.ba-username:visible')) {
-      await page.fill('.ba-username', user);
-      await page.fill('.ba-password', pass);
-      await Promise.all([page.waitForNavigation({ timeout: 90000 }), page.keyboard.press('Enter')]);
+    // the editor's login form: Gridbox 2 .ba-username / .ba-password, Gridbox 3 #login-modal's username / password
+    const form = (await page.$('.ba-username:visible')) ? ['.ba-username', '.ba-password']
+      : (await page.$('#login-modal input[name="username"]:visible')) ? ['#login-modal input[name="username"]', '#login-modal input[name="password"]'] : null;
+    if (form) {
+      await page.fill(form[0], user);
+      await page.fill(form[1], pass);
+      // Gridbox 3 logs in with a request and then reloads the page: its button, and the reload awaited
+      await Promise.all([page.waitForNavigation({ timeout: 90000 }).catch(() => {}),
+        form[0] === '.ba-username' ? page.keyboard.press('Enter') : page.click('#login-modal .login-button')]);
       if (!(await page.$('.gridbox-save'))) await page.goto(url, { waitUntil: 'load', timeout: 90000 });
     }
     await page.waitForSelector('.gridbox-save', { timeout: 60000 });

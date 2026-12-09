@@ -86,7 +86,21 @@ const markDark = () => page.evaluate(() => {
     setParams({});
     await page.goto(URL_ + '/', { waitUntil: 'load', timeout: 90000 });
     await page.waitForSelector('.mertools-dt', { timeout: 15000 });
-    const dark = await markDark();
+    let dark = await markDark();
+    // a copy designed light (the Gridbox 3 copy): a dark plain section with its texts, as Gridbox paints one
+    const fixture = !dark;
+    const addDark = () => page.evaluate(() => {
+      const sec = document.createElement('div');
+      sec.className = 'ba-section';
+      sec.id = 'test-dark';
+      sec.style.cssText = 'background-color:#1e2024;padding:40px;min-height:120px';
+      sec.innerHTML = '<h2 style="color:#f2f2f2;margin:0">Ciemna sekcja</h2><p style="color:#d6d6d6">Tekst na ciemnym tle.</p>';
+      document.body.insertBefore(sec, document.body.firstChild);
+    });
+    if (fixture) {
+      await addDark();
+      dark = await markDark();
+    }
     // a section with a photo (its own background), Gridbox's dark see-through overlay and a heading in
     // the inverse title colour, as Gridbox builds a hero
     await page.evaluate(() => {
@@ -114,7 +128,8 @@ const markDark = () => page.evaluate(() => {
     const photoBefore = await photo();
     let s = await look();
     check('first visit: the site as designed (dark), nothing of the palette', s.theme === 'dark' && !s.on && s.fixes === 0 && s.inverse !== '#16181d', JSON.stringify(s));
-    check('the toggle offers light mode', s.label === 'Przełącz na tryb jasny', s.label);
+    // (the copy's language: Polish, or English)
+    check('the toggle offers light mode', ['Przełącz na tryb jasny', 'Switch to light mode'].includes(s.label), s.label);
     check('the page has dark plain backgrounds to test', dark > 0, String(dark));
 
     await page.click('.mertools-dt');
@@ -129,7 +144,7 @@ const markDark = () => page.evaluate(() => {
     check('light: light form controls', s.scheme === 'light', s.scheme);
     check('light: the dark backgrounds light now', s.marked.every((m) => m.l > 0.6), JSON.stringify(s.marked));
     check('light: their texts readable (4.5:1)', s.marked.every((m) => m.worst >= 4.5), JSON.stringify(s.marked));
-    check('light: the toggle offers dark mode back', s.label === 'Przełącz na tryb ciemny', s.label);
+    check('light: the toggle offers dark mode back', ['Przełącz na tryb ciemny', 'Switch to dark mode'].includes(s.label), s.label);
     const photoAfter = await photo();
     check('light: the dark overlay on a photo stays', photoAfter.overlay === photoBefore.overlay, JSON.stringify([photoBefore, photoAfter]));
     check('light: the heading on the photo stays light', photoAfter.headingLum > 0.6, JSON.stringify([photoBefore, photoAfter]));
@@ -140,6 +155,7 @@ const markDark = () => page.evaluate(() => {
     check('reload: light from the first paint', early === 'light', String(early));
     await page.waitForSelector('.mertools-dt');
     await page.waitForTimeout(1200);
+    if (fixture) await addDark();
 
     // a dot of another light palette
     const dot = await page.$('.mertools-dt-dot[data-palette="cream"]');
@@ -165,7 +181,7 @@ const markDark = () => page.evaluate(() => {
     await page.goto(URL_ + '/', { waitUntil: 'load', timeout: 90000 });
     await page.waitForSelector('.mertools-dt');
     s = await look();
-    check('a light site: the toggle offers dark mode', s.theme === 'light' && !s.on && s.label === 'Przełącz na tryb ciemny', JSON.stringify(s));
+    check('a light site: the toggle offers dark mode', s.theme === 'light' && !s.on && ['Przełącz na tryb ciemny', 'Switch to dark mode'].includes(s.label), JSON.stringify(s));
     await page.click('.mertools-dt');
     await page.waitForTimeout(1200);
     s = await look();

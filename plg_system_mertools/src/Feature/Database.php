@@ -15,6 +15,7 @@ namespace Merserwis\Plugin\System\MerTools\Feature;
 
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
+use Merserwis\Plugin\System\MerTools\Tool\Tick;
 use Merserwis\Plugin\System\MerTools\Extension\MerTools;
 use Merserwis\Plugin\System\MerTools\Tool\DbHealth;
 use Merserwis\Plugin\System\MerTools\Tool\DbIndexes;
@@ -41,11 +42,9 @@ final class Database extends Feature
         if (!$this->indexesOn()) {
             return;
         }
-        $gate = MerTools::cacheBase() . '/mertools-dbindex-tick';
-        if (is_file($gate) && (int) @filemtime($gate) > time() - 86400) {
-            return;
-        }
-        if (!@touch($gate)) {
+        // one worker at a time: two ALTER TABLE ADD INDEX on the same table would collide
+        $tick = Tick::claim(MerTools::cacheBase() . '/mertools-dbindex-tick', 86400);
+        if (!$tick) {
             return;
         }
         try {

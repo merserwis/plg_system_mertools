@@ -12,7 +12,11 @@ const { check, sql, run, install } = require('./lib');
 
 const PLUGIN = "element = 'mertools' AND folder = 'system' AND type = 'plugin'";
 const params = sql(`SELECT params FROM #__extensions WHERE ${PLUGIN}`)[0][0];
-const PAGE = Number(sql("SELECT id FROM #__gridbox_pages WHERE style LIKE '%\"type\":\"simple-gallery\"%' OR params LIKE '%\"type\":\"simple-gallery\"%' ORDER BY id LIMIT 1")[0][0]);
+const GALLERY = Number((sql("SELECT id FROM #__gridbox_pages WHERE style LIKE '%\"type\":\"simple-gallery\"%' OR params LIKE '%\"type\":\"simple-gallery\"%' ORDER BY id LIMIT 1")[0] || [0])[0]);
+// none on the copy (the Gridbox 3 copy): one added in the editor (Gridbox 3's own way, as its uploader
+// does) to a page whose items Gridbox has (the copy's pages without a style do not open in its editor), not saved
+const PAGE = GALLERY || Number(sql("SELECT id FROM #__gridbox_pages WHERE style NOT IN ('', '{}') AND page_category <> 'trashed' ORDER BY id LIMIT 1")[0][0]);
+const IMAGES = GALLERY ? [] : sql("SELECT intro_image FROM #__gridbox_pages WHERE intro_image <> '' ORDER BY id LIMIT 2").map((r) => r[0]);
 
 run(async ({ login, editor }) => {
   const page = await login('light');
@@ -20,8 +24,14 @@ run(async ({ login, editor }) => {
   const before = sql(`SELECT MD5(params), MD5(style) FROM #__gridbox_pages WHERE id = ${PAGE}`)[0];
   const open = async () => {
     await editor(page, PAGE);
-    await page.waitForFunction(() => window.app && app.editor && app.editor.app && app.editor.app.items
-      && app.editor.document.querySelector('.ba-item-simple-gallery'), null, { timeout: 60000 });
+    await page.waitForFunction(() => window.app && app.editor && app.editor.app && app.editor.app.items, null, { timeout: 60000 });
+    if (!GALLERY) {
+      await page.evaluate((images) => {
+        EditItem.addTarget = app.editor.document.querySelector('.ba-grid-column');
+        app.editor.app.checkModule('loadPlugin', { data: 'simple-gallery', selector: images });
+      }, IMAGES);
+    }
+    await page.waitForFunction(() => app.editor.document.querySelector('.ba-item-simple-gallery'), null, { timeout: 60000 });
     await page.evaluate(() => { app.editor.app.edit = app.editor.document.querySelector('.ba-item-simple-gallery').id; app.editor.app.checkModule('editItem'); });
     await page.waitForSelector('#item-settings-dialog.in', { timeout: 30000 });
     await page.waitForTimeout(1200);

@@ -7,6 +7,7 @@
  */
 define('_JEXEC', 1);
 require __DIR__ . '/../plg_system_mertools/src/Tool/ImageSize.php';
+require __DIR__ . '/../plg_system_mertools/src/Tool/ImageOptimizer.php';
 require __DIR__ . '/../plg_system_mertools/src/Tool/ImageCompressor.php';
 require __DIR__ . '/../plg_system_mertools/src/Tool/CompressStore.php';
 
@@ -437,7 +438,7 @@ $check('old notes moved: no PHP file left, the notes named by the same key', [ar
     [[], true, true]);
 // the next request (a new PHP process: no key remembered) finds the key by the name of the notes
 $next = function (string $root, string $code) use ($now): array {
-    $php = "define('_JEXEC', 1); foreach (['ImageSize', 'ImageCompressor', 'CompressStore'] as \$c) { require " . var_export(dirname(__DIR__) . '/plg_system_mertools/src/Tool/', true) . " . \$c . '.php'; }"
+    $php = "define('_JEXEC', 1); foreach (['ImageSize', 'ImageOptimizer', 'ImageCompressor', 'CompressStore'] as \$c) { require " . var_export(dirname(__DIR__) . '/plg_system_mertools/src/Tool/', true) . " . \$c . '.php'; }"
         . ' $s = new Merserwis\\Plugin\\System\\MerTools\\Tool\\CompressStore(' . var_export($root, true) . ", 'images', [], $now); echo json_encode($code);";
     exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($php) . ' 2>&1', $out);
 

@@ -28,6 +28,7 @@ use Merserwis\Plugin\System\MerTools\Extension\MerTools;
 use Merserwis\Plugin\System\MerTools\Gridbox\ListFactory;
 use Merserwis\Plugin\System\MerTools\Tool\AdminDark;
 use Merserwis\Plugin\System\MerTools\Tool\EditLock;
+use Merserwis\Plugin\System\MerTools\Tool\GridboxStamp;
 use Merserwis\Plugin\System\MerTools\Tool\History;
 use Merserwis\Plugin\System\MerTools\Tool\ListColumns;
 use Merserwis\Plugin\System\MerTools\Tool\ListSort;
@@ -37,7 +38,10 @@ use Merserwis\Plugin\System\MerTools\Tool\QuietQueue;
 
 final class GridboxLists extends Feature
 {
-    /** The list of this request: "apps.<id>" (an app's products or posts) or "pages" (single pages); null elsewhere. */
+    /**
+     * The list of this request: "apps.<id>" (an app's products or posts) or "pages" (single pages); null elsewhere.
+     * Gridbox 2: view=apps&id=<id> and view=pages; Gridbox 3: view=app&id=<id>, and view=app alone for the pages.
+     */
     private function gridboxList(): ?string
     {
         $input = $this->plugin->app()->getInput();
@@ -45,11 +49,12 @@ final class GridboxLists extends Feature
             return null;
         }
         $view = $input->getCmd('view', '');
-        if ($view === 'apps' && $input->getInt('id', 0) > 0) {
-            return 'apps.' . $input->getInt('id', 0);
+        $id   = $input->getInt('id', 0);
+        if (($view === 'apps' || $view === 'app') && $id > 0) {
+            return 'apps.' . $id;
         }
 
-        return $view === 'pages' ? 'pages' : null;
+        return $view === 'pages' || ($view === 'app' && GridboxStamp::three()) ? 'pages' : null;
     }
 
     private function listProfileKey(string $list): string
@@ -83,13 +88,15 @@ final class GridboxLists extends Feature
     /** The context of Gridbox's list model (its filters, order and page are kept in the session under it). */
     private function gridboxContext(string $list): ?string
     {
+        // Gridbox 3's AppModel is named app.<type> (its pages: app.single), Gridbox 2's apps.<type> and pages
+        $three = GridboxStamp::three();
         if ($list === 'pages') {
-            return 'com_gridbox.pages';
+            return $three ? 'com_gridbox.app.single' : 'com_gridbox.pages';
         }
         $db   = Factory::getContainer()->get(DatabaseInterface::class);
         $type = (string) $db->setQuery('SELECT type FROM ' . $db->quoteName('#__gridbox_app') . ' WHERE id = ' . (int) substr($list, 5))->loadResult();
 
-        return $type === '' ? null : 'com_gridbox.apps.' . strtolower($type);
+        return $type === '' ? null : 'com_gridbox.' . ($three ? 'app.' : 'apps.') . strtolower($type);
     }
 
     /** Gridbox's own order of the list now: [column, direction] (its defaults while none is chosen). */
@@ -541,7 +548,8 @@ final class GridboxLists extends Feature
         }
         $user = $app->getIdentity();
         $body = (string) $app->getBody();
-        if (!$user || $user->guest || !str_contains($body, 'com_gridbox/assets/js/ba-uploader.js')) {
+        // Gridbox's uploader (2: ba-uploader.js; 3: its media manager, in the same form of upload)
+        if (!$user || $user->guest || (!str_contains($body, 'com_gridbox/assets/js/ba-uploader.js') && !str_contains($body, 'id="file-upload-form"'))) {
             return;
         }
         $this->plugin->loadLanguage();
@@ -569,7 +577,9 @@ final class GridboxLists extends Feature
             return;
         }
         $body = (string) $app->getBody();
-        if (!str_contains($body, 'id="orders-status-modal"') || !str_contains($body, 'apply-order-status')) {
+        // Gridbox 2's window of the status of orders; Gridbox 3 has none, the script makes its own from the one of a comment
+        if (!(str_contains($body, 'id="orders-status-modal"') && str_contains($body, 'apply-order-status'))
+            && !(str_contains($body, 'id="view-order-modal"') && str_contains($body, 'id="add-comment-dialog"'))) {
             return;
         }
         $this->plugin->loadLanguage();
@@ -684,7 +694,8 @@ final class GridboxLists extends Feature
             return;
         }
         $body = (string) $app->getBody();
-        if (!str_contains($body, 'ba-store-statistic-select')) {
+        // the period of the statistics: Gridbox 2 ba-store-statistic-select, 3 ba-stats-select
+        if (!str_contains($body, 'ba-store-statistic-select') && !str_contains($body, 'ba-stats-select')) {
             return;
         }
         $tail = '<script src="' . Uri::root(true) . '/media/plg_system_mertools/js/mertools-dashboard' . (JDEBUG ? '' : '.min') . '.js?' . MerTools::VERSION . '" defer></script>';
@@ -707,23 +718,27 @@ final class GridboxLists extends Feature
             || $input->getCmd('tmpl', '') === 'component') {
             return;
         }
-        $user   = $app->getIdentity();
+        $user = $app->getIdentity();
+        // Gridbox 3 has a dark scheme of its own (by Atum's data-bs-theme): only MerTools' boxes need a twin; its
+        // stylesheet of Gridbox 2, left behind by the update, is not the panel's any more
+        $three  = GridboxStamp::three();
         $source = JPATH_ADMINISTRATOR . '/components/com_gridbox/assets/css/ba-admin.css';
-        if (!$user || $user->guest || !is_file($source)) {
+        if (!$user || $user->guest || (!$three && !is_file($source))) {
             return;
         }
-        $key  = substr(md5(filemtime($source) . ':' . filesize($source) . ':' . MerTools::VERSION), 0, 12);
-        $dir  = JPATH_ROOT . '/media/mertools-admin';
-        $file = $dir . '/gridbox-dark-' . $key . '.css';
+        $gridbox = $three ? '' : (string) file_get_contents($source);
+        $key     = substr(md5(($three ? '3' : filemtime($source) . ':' . filesize($source)) . ':' . MerTools::VERSION), 0, 12);
+        $dir     = JPATH_ROOT . '/media/mertools-admin';
+        $file    = $dir . '/gridbox-dark-' . $key . '.css';
         if (!is_file($file)) {
-            $css = AdminDark::css((string) file_get_contents($source)) . AdminDark::css(self::LIST_CSS . self::POPUP_CSS . self::GHOST_CSS . EditHistory::HISTORY_CSS)
+            $css = ($gridbox === '' ? '' : AdminDark::css($gridbox)) . AdminDark::css(self::LIST_CSS . self::POPUP_CSS . self::GHOST_CSS . EditHistory::HISTORY_CSS)
                 . AdminDark::scope('.mt-hist-table th,.mt-hist-total,.mt-hist-id,.mt-hist-client') . '{color:#9aa4b2}'
                 . AdminDark::scope('.mt-hist-table th,.mt-hist-table td,.mt-hist-head') . '{border-color:#36404d}'
                 . AdminDark::scope('dialog.mt-hist-dlg') . '{background:#1d2229}' . AdminDark::scope('.mt-hist-head button') . '{color:inherit}'
                 . AdminDark::scope('.mt-drop') . '{background:rgba(23,31,46,.95)}' . AdminDark::scope('.mt-drop div,.mt-drop small') . '{color:#bfdbfe}'
                 . AdminDark::scope('.mt-pin[aria-pressed="true"],.mt-pin:hover,th.mt-sortable:hover,th.mt-sorted .mt-sort-mark') . '{color:#7cb4f5}'
                 . AdminDark::scope('tr:has(.mt-pin[aria-pressed="true"]) > td') . '{background-color:#1f2a3a}'
-                . AdminDark::inactive((string) file_get_contents($source));
+                . ($gridbox === '' ? '' : AdminDark::inactive($gridbox));
             if (!is_dir($dir)) {
                 @mkdir($dir, 0755, true);
             }
@@ -866,7 +881,7 @@ final class GridboxLists extends Feature
     {
         $db      = Factory::getContainer()->get(DatabaseInterface::class);
         $app     = $this->plugin->app();
-        $context = 'com_gridbox.apps.' . strtolower($appType);
+        $context = 'com_gridbox.' . (GridboxStamp::three() ? 'app.' : 'apps.') . strtolower($appType);
         $query   = 'SELECT DISTINCT p.id, p.title, p.published, p.intro_image, p.page_category, p.hits, p.created, p.language, c.title AS main_title'
             . ' FROM ' . $db->quoteName('#__gridbox_category_page_map') . ' AS m JOIN ' . $db->quoteName('#__gridbox_pages') . ' AS p ON p.id = m.page_id'
             . ' LEFT JOIN ' . $db->quoteName('#__gridbox_categories') . ' AS c ON c.id = p.page_category'
@@ -917,7 +932,7 @@ final class GridboxLists extends Feature
                 if ($image !== '' && !preg_match('#^(https?:)?//#i', $image)) {
                     $image = Uri::root() . ltrim($image, '/');
                 }
-                $folder = '<a href="' . $esc('index.php?option=com_gridbox&view=apps&id=' . $appId . '&category=' . (int) $item['page_category']) . '">'
+                $folder = '<a href="' . $esc('index.php?option=com_gridbox&view=' . (GridboxStamp::three() ? 'app' : 'apps') . '&id=' . $appId . '&category=' . (int) $item['page_category']) . '">'
                     . $esc((string) ($item['main_title'] ?? '') !== '' ? $item['main_title'] : '#' . $item['page_category']) . '</a>';
 
                 return '<td class="title-cell" title="' . $esc(Text::_('PLG_SYSTEM_MERTOOLS_LIST_GHOST_TIP')) . '"><span class="mt-ghost-title">'
@@ -1057,6 +1072,10 @@ final class GridboxLists extends Feature
         if (!$row) {
             return ['success' => false, 'message' => Text::_('PLG_SYSTEM_MERTOOLS_LIST_UI_NOT_PRODUCT')];
         }
+        // the permissions of the product, its category and app, as Gridbox's editor has them
+        if (!$this->plugin->locks()->mayEdit($user, '', $id)) {
+            return ['success' => false, 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
+        }
         if ($this->plugin->locks()->lockOn()) {
             $lock = $this->plugin->locks()->editLocks()->get(EditLock::key('', $id));
             if (EditLock::held($lock, time(), $this->plugin->locks()->lockIdle())) {
@@ -1146,6 +1165,10 @@ final class GridboxLists extends Feature
             . ' AS d INNER JOIN ' . $db->quoteName('#__gridbox_pages') . ' AS p ON p.id = d.product_id WHERE d.product_id = ' . $id . ' ORDER BY d.id LIMIT 1')->loadAssoc();
         if (!$row) {
             return ['success' => false, 'message' => Text::_('PLG_SYSTEM_MERTOOLS_LIST_UI_NOT_PRODUCT')];
+        }
+        // the permissions of the product, its category and app, as Gridbox's editor has them
+        if (!$this->plugin->locks()->mayEdit($user, '', $id)) {
+            return ['success' => false, 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
         }
         if ($this->plugin->locks()->lockOn()) {
             $lock = $this->plugin->locks()->editLocks()->get(EditLock::key('', $id));

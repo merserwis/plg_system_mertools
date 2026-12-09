@@ -6,7 +6,7 @@
  *
  * Width and height of the site's own images, for the width/height attributes that stop the page
  * from jumping while pictures load. Read from the file header (getimagesize, no decoding) and kept
- * in a small cache file next to Joomla's cache, so a page view usually reads no image at all.
+ * in a cache file next to Joomla's cache (PHP where OPcache holds it), so a page view usually reads no image at all.
  */
 
 namespace Merserwis\Plugin\System\MerTools\Tool;
@@ -22,10 +22,24 @@ final class ImageSize
 
     private bool $dirty = false;
 
+    /** @param string $cacheFile the cache as JSON (….json); kept as PHP beside it (….php) where OPcache holds it, see php() */
     public function __construct(private string $root, private string $siteBase, private string $sitePath, private string $cacheFile)
     {
-        $data = is_file($cacheFile) ? @json_decode((string) @file_get_contents($cacheFile), true) : null;
+        // OPcache keeps a PHP file's array in shared memory: no 2 MB of JSON decoded on every page view
+        if (self::php()) {
+            $this->cacheFile = preg_replace('#\.json$#', '', $cacheFile) . '.php';
+            $data            = is_file($this->cacheFile) ? @include $this->cacheFile : null;
+        } else {
+            $data = is_file($cacheFile) ? @json_decode((string) @file_get_contents($cacheFile), true) : null;
+        }
         $this->cache = \is_array($data) ? $data : [];
+    }
+
+    /** OPcache on, and allowed to drop a file it holds when it is written again (opcache_invalidate). */
+    private static function php(): bool
+    {
+        return filter_var(\ini_get(PHP_SAPI === 'cli' ? 'opcache.enable_cli' : 'opcache.enable'), FILTER_VALIDATE_BOOL)
+            && \function_exists('opcache_invalidate') && (string) \ini_get('opcache.restrict_api') === '';
     }
 
     /**
@@ -90,10 +104,15 @@ final class ImageSize
         if (!$this->dirty) {
             return;
         }
+        $php  = str_ends_with($this->cacheFile, '.php');
         // (a file name that is not UTF-8 must not make the whole file unwritable)
-        $tmp = $this->cacheFile . '.' . getmypid() . '.tmp';
-        if (@file_put_contents($tmp, json_encode($this->cache, JSON_INVALID_UTF8_SUBSTITUTE)) !== false) {
-            @rename($tmp, $this->cacheFile);
+        $data = $php ? "<?php\n\\defined('_JEXEC') or die;\nreturn " . var_export($this->cache, true) . ";\n"
+            : json_encode($this->cache, JSON_INVALID_UTF8_SUBSTITUTE);
+        $tmp  = $this->cacheFile . '.' . getmypid() . '.tmp';
+        if (@file_put_contents($tmp, $data) !== false && @rename($tmp, $this->cacheFile) && $php) {
+            @opcache_invalidate($this->cacheFile, true);
+            // (the JSON of before OPcache was on: its pictures read again once)
+            @unlink(substr($this->cacheFile, 0, -4) . '.json');
         }
         $this->dirty = false;
     }

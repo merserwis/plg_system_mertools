@@ -28,7 +28,8 @@ run(async ({ login }) => {
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     const saved = params();
     check('export: a file of MerTools settings, named after the site', data.format === 'mertools-settings' && /^mertools-settings-.+-\d{4}-\d{2}-\d{2}\.json$/.test(download.suggestedFilename()), download.suggestedFilename());
-    check('export: the saved values', data.settings.sitemap_enabled === saved.sitemap_enabled && data.settings.list_dark === (saved.list_dark ?? '1'));
+    check('export: the saved values', data.settings.sitemap_enabled === (saved.sitemap_enabled ?? '0') && data.settings.list_dark === (saved.list_dark ?? '1'),
+      JSON.stringify([data.settings.sitemap_enabled, saved.sitemap_enabled]));
     check('export: the PageSpeed key left out', !('speed_key' in data.settings) && !(saved.speed_key && JSON.stringify(data).includes(saved.speed_key)));
     check('export: no panels or internal keys', !('sitemap_panel' in data.settings) && !('setup_done' in data.settings));
 
@@ -84,6 +85,8 @@ run(async ({ login }) => {
     check('import: another JSON refused, nothing changed', refused.length > 0 && JSON.stringify(params()) === kept, refused);
 
     // ------------------------------------------------------------ the index lists the other sitemaps
+    // (the sitemap on for it where the copy has it off: its settings put back at the end)
+    if (params().sitemap_enabled !== '1') sql("UPDATE #__extensions SET params = JSON_SET(params, '$.sitemap_enabled', '1') WHERE type = 'plugin' AND folder = 'system' AND element = 'mertools'");
     await page.goto(ADMIN + 'index.php?option=com_mertools&view=page&page=sitemap');
     const status = await page.evaluate(async () => {
       const fd = new FormData();

@@ -126,7 +126,10 @@ final class Speedup
                     if (!preg_match('#\sdecoding=#i', $tag)) {
                         $tag = preg_replace('#^<img\b#i', '<img decoding="async"', $tag);
                     }
-                } elseif (!$eager && !preg_match('#\sloading=#i', $tag)) {
+                } elseif ($eager) {
+                    // Gridbox 3 puts loading="lazy" on every picture (setLazyLoad): the ones at the top load at once
+                    $tag = preg_replace('#\sloading="lazy"#i', ' loading="eager"', $tag, 1);
+                } elseif (!preg_match('#\sloading=#i', $tag)) {
                     $tag = self::addAttr($tag, 'loading', 'lazy');
                     if (!preg_match('#\sdecoding=#i', $tag)) {
                         $tag = self::addAttr($tag, 'decoding', 'async');
@@ -279,7 +282,9 @@ final class Speedup
             return null;
         }
         $before = substr($html, max(0, $offset - 8000), min($offset, 8000));
-        if (preg_match('#class="ba-blog-post-image\b[^"]*"[^>]*>(?:(?!</div>).){0,400}$#s', $before)) {
+        // Gridbox 2: the picture in a div.ba-blog-post-image; Gridbox 3: img.ba-content-image (in .ba-content-image-wrapper)
+        if (preg_match('#class="ba-blog-post-image\b[^"]*"[^>]*>(?:(?!</div>).){0,400}$#s', $before)
+            || preg_match('#^<img\b[^>]*\sclass="(?:[^"]*\s)?ba-content-image[\s"]#i', substr($html, $offset, 500))) {
             $natural = min($natural, 400);
         }
 
@@ -634,7 +639,9 @@ final class Speedup
         $ms    = max(0, min(60, $seconds)) * 1000;
         $phone = \in_array($phone, ['none', 'image'], true) ? $phone : 'video';
         $json  = fn (string $v) => json_encode($v, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
-        $js    = '<script>(function(w,d){var a=w.app;if(!a||!a.checkVideoBackground||a.mtVideoDelay)return;a.mtVideoDelay=1;'
+        // Gridbox 3 loads gridbox.js with defer: this script runs before it, so it waits for DOMContentLoaded
+        // (our listener comes before Gridbox's own, which checks the video backgrounds)
+        $js    = '<script>(function(w,d){function hook(){var a=w.app;if(!a||!a.checkVideoBackground||a.mtVideoDelay)return;a.mtVideoDelay=1;'
             . 'var o=a.checkVideoBackground,go=0,args=[];'
             . 'function run(){if(go)return;go=1;o.apply(a,args)}';
         if ($phone !== 'video') {
@@ -655,7 +662,8 @@ final class Speedup
             $js .= 'a.checkVideoBackground=function(){args=arguments;if(go)return o.apply(a,arguments);';
         }
         $js .= self::EVENTS . '.forEach(function(e){w.addEventListener(e,run,{once:true,passive:true})});'
-            . 'var t=function(){setTimeout(run,' . $ms . ')};d.readyState==="complete"?t():w.addEventListener("load",t)}})(window,document);</script>';
+            . 'var t=function(){setTimeout(run,' . $ms . ')};d.readyState==="complete"?t():w.addEventListener("load",t)}}'
+            . 'w.app?hook():d.addEventListener("DOMContentLoaded",hook)})(window,document);</script>';
 
         $end = $m[0][1] + \strlen($m[0][0]);
 
@@ -673,7 +681,7 @@ final class Speedup
     public static function videoCover(string $html, string $nonce = ''): string
     {
         $pos = stripos($html, '</head>');
-        if ($pos === false || stripos($html, 'templates/gridbox/js/') === false || str_contains($html, 'id="mertools-vcover"')) {
+        if ($pos === false || !preg_match('#templates/(?:site/)?gridbox/js/#i', $html) || str_contains($html, 'id="mertools-vcover"')) {
             return $html;
         }
 
@@ -973,7 +981,7 @@ final class Speedup
     private static function holdJotform(string $html, string $nonce): string
     {
         $held = 0;
-        $html = (string) preg_replace_callback('#<script\b([^>]*)>(.*?)</script>#is', function (array $m) use (&$held): string {
+        $html = (string) preg_replace_callback('#<script\b([^>]*)>([^<]*+(?:<(?!/script>)[^<]*+)*+)</script>#is', function (array $m) use (&$held): string {
             [$tag, $attrs, $body] = $m;
             $type = preg_match('#\stype\s*=\s*["\']?([^"\'\s>]*)#i', $attrs, $t) ? strtolower($t[1]) : '';
             if (!\in_array($type, ['', 'text/javascript', 'application/javascript', 'text/mertools-delay'], true)
@@ -1038,20 +1046,24 @@ final class Speedup
      */
     public static function delayPopups(string $html, string $nonce = ''): string
     {
-        if (stripos($html, 'ba-lightbox-backdrop') === false
+        // Gridbox 3 names the backdrop ba-modal-backdrop (also of an overlay section, whose opening is not touched)
+        if (!preg_match('#ba-(?:lightbox|modal)-backdrop#i', $html)
             || !preg_match(self::GRIDBOX_JS, $html, $m, PREG_OFFSET_CAPTURE)) {
             return $html;
         }
         if (str_contains($html, 'mtPopup')) {
             return $html;
         }
-        $js = '<script>(function(w){var o=w.initLightbox;if(typeof o!=="function"||o.mtPopup)return;var go=0,q=[];'
+        // Gridbox 3's deferred gridbox.js declares initLightbox after this script: then wrapped on DOMContentLoaded,
+        // before Gridbox's own listener opens the popups
+        $js = '<script>(function(w){function hook(){var o=w.initLightbox;if(typeof o!=="function"||o.mtPopup)return;var go=0,q=[];'
             . 'function run(){if(go)return;go=1;q.splice(0).forEach(function(f){f()})}'
             . self::EVENTS . '.forEach(function(e){w.addEventListener(e,run,{once:true,passive:true})});'
             . 'var f=function(el){var a=w.app,it=a&&a.items&&el&&el.dataset?a.items[el.dataset.id]:null;'
             . 'if(it&&it.type!=="cookies"&&it.trigger&&it.trigger.type==="time-delay"&&typeof w.showLightbox==="function"){'
             . 'setTimeout(function(){go?w.showLightbox(el):q.push(function(){w.showLightbox(el)})},+it.trigger.time||0);return}'
-            . 'return o.apply(this,arguments)};f.mtPopup=1;w.initLightbox=f})(window);</script>';
+            . 'return o.apply(this,arguments)};f.mtPopup=1;w.initLightbox=f}'
+            . 'w.initLightbox?hook():w.document.addEventListener("DOMContentLoaded",hook)})(window);</script>';
         $end = $m[0][1] + \strlen($m[0][0]);
 
         return substr_replace($html, self::nonced($js, $nonce), $end, 0);
@@ -1072,7 +1084,7 @@ final class Speedup
             return $html;
         }
         $count = 0;
-        $html  = (string) preg_replace_callback('#<script\b([^>]*)>(.*?)</script>#is', function (array $m) use ($patterns, $keep, &$count) {
+        $html  = (string) preg_replace_callback('#<script\b([^>]*)>([^<]*+(?:<(?!/script>)[^<]*+)*+)</script>#is', function (array $m) use ($patterns, $keep, &$count) {
             [$tag, $attrs, $body] = $m;
             // only classic scripts: JSON and other data blocks, modules and scripts already delayed stay as they are
             // (the type written in any way HTML allows: "…", '…' or bare)
@@ -1115,10 +1127,13 @@ final class Speedup
         return $pos === false ? $html . $loader : substr_replace($html, $loader, $pos, 0);
     }
 
-    /** a type attribute of a tag: "…", '…' or bare */
-    /** Gridbox's script: gridbox.js, or with Gridbox's compress_js the one file of templates/gridbox/js/min/ that holds it */
-    public const GRIDBOX_JS = '#<script\b[^>]*\bsrc="[^"]*templates/gridbox/js/(?:gridbox\.js|min/[0-9a-f]+\.min\.js)[^"]*"[^>]*>\s*</script>#i';
+    /**
+     * Gridbox's script: gridbox.js (Gridbox 2: templates/gridbox/js/, 3: media/templates/site/gridbox/js/), or with
+     * Gridbox's compress_js the one file of templates/gridbox/js/min/ that holds it
+     */
+    public const GRIDBOX_JS = '#<script\b[^>]*\bsrc="[^"]*templates/(?:site/)?gridbox/js/(?:gridbox\.js|min/[0-9a-f]+\.min\.js)[^"]*"[^>]*>\s*</script>#i';
 
+    /** a type attribute of a tag: "…", '…' or bare */
     private const TYPE_ATTR = '#\stype\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=<>`]+))#i';
 
     /**

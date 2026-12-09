@@ -31,9 +31,15 @@ final class BlogGrid
     public static function css(): string
     {
         $w = '.ba-item-blog-posts .ba-blog-posts-wrapper.ba-masonry-layout';
+        // Gridbox 3: the same masonry (initMasonryBlog.js) as .ba-content-list.ba-layout-masonry of posts .ba-content-wrapper
+        // (a block there: made a column, so its text takes the room left)
+        $w3 = '.ba-item-category-list .ba-content-list.ba-layout-masonry';
 
         return $w . '{grid-auto-rows:auto!important;align-items:stretch}'
             . $w . '>.ba-blog-post{grid-row-end:auto!important;height:auto!important}'
-            . $w . '>.ba-blog-post>.ba-blog-post-content{flex:1 1 auto}';
+            . $w . '>.ba-blog-post>.ba-blog-post-content{flex:1 1 auto}'
+            . $w3 . '{grid-auto-rows:auto!important;align-items:stretch}'
+            . $w3 . '>.ba-content-wrapper{grid-row-end:auto!important;height:auto!important;display:flex;flex-direction:column}'
+            . $w3 . '>.ba-content-wrapper>.ba-content-caption{flex:1 1 auto}';
     }
 }

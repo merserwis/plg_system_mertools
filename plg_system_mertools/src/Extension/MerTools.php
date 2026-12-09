@@ -96,7 +96,7 @@ use Merserwis\Plugin\System\MerTools\Tool\UrlNormalizer;
 
 final class MerTools extends CMSPlugin implements SubscriberInterface
 {
-    public const VERSION = '1.21.4';
+    public const VERSION = '2.0.0';
 
     /** the language file (60 KB) is loaded only where texts are needed, not on every page view */
     protected $autoloadLanguage = false;
@@ -298,6 +298,7 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
             $this->soft(fn () => $this->pages()->endedWatch());
         }
         if ($app->isClient('administrator')) {
+            $this->soft(fn () => $this->history()->editLink());
             $this->locks()->adminLockGuard();
             // not soft: failing, it must stop Gridbox's change rather than let its e-mails go
             $this->lists()->ordersQuietMail();
@@ -374,7 +375,8 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
         if (Badges::enabled($this->params) && Badges::options($this->params)['product']) {
             $new = $this->shop()->productBadges($new);
         }
-        if (Badges::sales($this->params) && str_contains($new, 'ba-store-app-product')) {
+        // the tiles of Gridbox's lists: ba-store-app-product, in Gridbox 3 content-ecommerce-item
+        if (Badges::sales($this->params) && (str_contains($new, 'ba-store-app-product') || str_contains($new, 'content-ecommerce-item'))) {
             $this->soft(function () use (&$new): void {
                 $new = $this->shop()->tileSaleBadges($new);
             }, true);
@@ -407,7 +409,7 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
         if (PriceRequest::enabled($this->params)) {
             // the separate script that did this before goes, so nothing has to be deleted on the server
             $new = Omnibus::dropScript($new, PriceRequest::OLD_SCRIPT);
-            if (str_contains($new, 'ba-store-app-product')) {
+            if (str_contains($new, 'ba-store-app-product') || str_contains($new, 'content-ecommerce-item')) {
                 $new = $this->shop()->priceRequestTiles($new);
             }
         }
@@ -422,6 +424,7 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
                 $new = $this->shop()->checkoutLogic($new);
             }, true);
         }
+        $new = self::whole($body, $new);
         if ($new !== $body) {
             $app->setBody($new);
         }
@@ -439,10 +442,14 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * Front-end pages (HTML documents only, not the Gridbox builder): the page layout fix for phones,
-     * click-to-call phone numbers, and dark mode — the dark palette CSS, the no-flash inline script
-     * and the toggle script.
+     * The page the tools made, or the page as it was when they lost its end: a regular expression past PCRE's
+     * limits gives null, '' through a (string) cast, and a visitor would get an empty page.
      */
+    private static function whole(string $body, string $new): string
+    {
+        return stripos($new, '</body>') !== false || stripos($body, '</body>') === false ? $new : $body;
+    }
+
     /** Scripts waiting for consent held before Gridbox joins the site's scripts (again after, for other pages). */
     public function onBeforeRenderGridbox(): void
     {
@@ -455,7 +462,7 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
             return;
         }
         $body = (string) $app->getBody();
-        $new  = $this->consentPage($body);
+        $new  = self::whole($body, $this->consentPage($body));
         if ($new !== $body) {
             $app->setBody($new);
         }
@@ -780,7 +787,11 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
         if (str_starts_with($action, 'cmp_')) {
             $this->compress()->handleAction($action);
         }
-        $this->carts()->handleAction($action);
+        // only its own actions: Carts runs a real deletion for anything but stats and check
+        if (str_starts_with($action, 'cart_')) {
+            $this->carts()->handleAction($action);
+        }
+        $this->sendJson(['success' => false, 'message' => Text::_('PLG_SYSTEM_MERTOOLS_APPS_UI_ERROR')], 400);
     }
 
     /**
@@ -830,10 +841,6 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
         return $text === $key ? '' : $text;
     }
 
-    /**
-     * The Gridbox page builder (its editor frame shows the page on the site side): nothing is added
-     * there, or links and colour marks could be saved into the page content.
-     */
     /** Gridbox's files with the time of its installation in the page (Tool/GridboxStamp), setting gridbox_stamp. */
     private function stampGridbox(): void
     {
@@ -942,9 +949,7 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
         static $currency = null;
         if ($currency === null) {
             try {
-                $db       = Factory::getContainer()->get(DatabaseInterface::class);
-                $currency = StoreCurrency::from((string) $db->setQuery('SELECT ' . $db->quoteName('key') . ' FROM ' . $db->quoteName('#__gridbox_api')
-                    . ' WHERE service = ' . $db->quote('store'))->loadResult());
+                $currency = StoreCurrency::from(StoreCurrency::load(Factory::getContainer()->get(DatabaseInterface::class)));
             } catch (\Throwable $e) {
                 $currency = StoreCurrency::DEFAULT;
             }
@@ -976,7 +981,7 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
      * request body) and its fallback editor.gridboxAjaxSave, from 2.20.5 editor.saveGridbox (both: the form
      * field obj). Its saves of a version (…Version) change no page.
      */
-    public const EDITOR_SAVES = ['editor.gridboxsave', 'editor.gridboxajaxsave', 'editor.savegridbox'];
+    public const EDITOR_SAVES = ['editor.gridboxsave', 'editor.savegridbox'];
 
     /** Is the task (any case) a save of the editor? */
     public static function isEditorSave(string $task): bool

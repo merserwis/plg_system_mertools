@@ -70,7 +70,9 @@ run(async ({ login }) => {
     if (!e) return null;
     const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
     return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), cx: Math.round(r.x + r.width / 2),
-      bg: cs.backgroundColor, vis: r.width > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' };
+      bg: cs.backgroundColor, vis: r.width > 0 && cs.visibility !== 'hidden' && cs.display !== 'none',
+      // the width fixed layers have (Gridbox 3 keeps the scrollbar's gutter: scrollbar-gutter: stable)
+      vw: Math.round(document.documentElement.getBoundingClientRect().width) };
   }, sel);
 
   try {
@@ -130,7 +132,7 @@ run(async ({ login }) => {
     await go(p);
     await p.waitForTimeout(800);
     const gear = await rect(p, '.mertools-dt-gear');
-    check('merge: a gear where the toggle was', gear && gear.vis && gear.w === 50 && gear.x + gear.w === 1440 - 18, JSON.stringify(gear));
+    check('merge: a gear where the toggle was', gear && gear.vis && gear.w === 50 && gear.x + gear.w === gear.vw - 18, JSON.stringify(gear));
     check('merge: the toggle and the cookie button not seen', !(await rect(p, '.mertools-dt-panel')).vis, '');
     check('merge: the gear tells its list is closed', await p.getAttribute('.mertools-dt-gear', 'aria-expanded') === 'false', '');
     await p.click('.mertools-dt-gear');
@@ -139,7 +141,7 @@ run(async ({ login }) => {
     const items = await p.evaluate(() => [...document.querySelectorAll('.mertools-dt-panel > button')].map((b) => [b.className, (b.querySelector('.mertools-dt-label') || {}).textContent]));
     check('merge: a click opens the list above the gear', panel.vis && panel.y + panel.h <= gear.y - 12 && panel.x + panel.w === gear.x + gear.w && panel.y >= 0, JSON.stringify([panel, gear]));
     check('merge: the gear tells its list is open', await p.getAttribute('.mertools-dt-gear', 'aria-expanded') === 'true', '');
-    check('merge: the mode and the cookie settings with their names', items.length === 2 && /Tryb ciemny/.test(items[0][1]) && /mtc-re/.test(items[1][0]) && items[1][1] === 'Ustawienia plików cookie', JSON.stringify(items));
+    check('merge: the mode and the cookie settings with their names', items.length === 2 && /Tryb ciemny|Dark mode/.test(items[0][1]) && /mtc-re/.test(items[1][0]) && ['Ustawienia plików cookie', 'Cookie settings'].includes(items[1][1]), JSON.stringify(items));
     check('merge: the palette dots in the list', await p.evaluate(() => { const d = document.querySelector('.mertools-dt-panel .mertools-dt-dots'); return !!d && getComputedStyle(d).visibility === 'visible'; }), '');
     if (SHOTS) await p.screenshot({ path: SHOTS + '/corner-merge-open.png' });
     await p.keyboard.press('Escape');
@@ -152,7 +154,7 @@ run(async ({ login }) => {
     await p.waitForTimeout(700);
     check('merge: the mode switched from the list, the list still open, its name the other mode',
       await p.evaluate(() => document.documentElement.dataset.mertoolsTheme === 'dark') && (await rect(p, '.mertools-dt-panel')).vis
-      && /Tryb jasny/.test(await p.textContent('.mertools-dt-panel > .mertools-dt:not(.mtc-re) .mertools-dt-label')), '');
+      && /Tryb jasny|Light mode/.test(await p.textContent('.mertools-dt-panel > .mertools-dt:not(.mtc-re) .mertools-dt-label')), '');
     if (SHOTS) await p.screenshot({ path: SHOTS + '/corner-merge-dark.png' });
     await p.click('.mertools-dt-panel .mtc-re');
     check('merge: the cookie button opens the settings, the list closed', await p.evaluate(() => !document.querySelector('.mtc').hidden) && !(await rect(p, '.mertools-dt-panel')).vis, '');
@@ -198,7 +200,7 @@ run(async ({ login }) => {
     await go(p);
     await p.waitForTimeout(1200);
     re = await rect(p, '.mtc-re'); dt = await rect(p, '.mertools-dt-float > .mertools-dt');
-    check('right, its own look: 44 px, above the toggle sharing the corner', re.vis && re.w === 44 && re.y + re.h <= dt.y - 10 && re.x + re.w === 1440 - 18, JSON.stringify([re, dt]));
+    check('right, its own look: 44 px, above the toggle sharing the corner', re.vis && re.w === 44 && re.y + re.h <= dt.y - 10 && re.x + re.w === re.vw - 18, JSON.stringify([re, dt]));
     await p.context().close();
 
     // ---- the window's buttons on one line, YouTube without cookies

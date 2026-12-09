@@ -133,13 +133,21 @@ $check('frames: maps, calendars and Jotform by default, each off when set', [Con
 $g  = '<script src="/templates/gridbox/js/gridbox.js?2.20.5"></script><p>x</p>';
 $vb = Consent::holdVideoBackground($g, '#000', 'N1');
 $check('video background: the wrap right after Gridbox\'s script, with the nonce',
-    str_starts_with($vb, '<script src="/templates/gridbox/js/gridbox.js?2.20.5"></script><script nonce="N1">(function(w,d){var a=w.app;'), true);
+    str_starts_with($vb, '<script src="/templates/gridbox/js/gridbox.js?2.20.5"></script><script nonce="N1">(function(w,d){function go(){var a=w.app;'), true);
 $check('video background: waits for functionality, starts on mertools:consent', str_contains($vb, 'c&&c.functionality') && str_contains($vb, '"mertools:consent"'), true);
 $check('video background: twice the same', Consent::holdVideoBackground($vb, '#000', 'N1'), $vb);
 $check('video background: no Gridbox script, nothing', Consent::holdVideoBackground('<p>x</p>'), '<p>x</p>');
 $check('video background: also after Gridbox\'s compressed scripts', str_contains(Consent::holdVideoBackground('<script src="/templates/gridbox/js/min/0d3b2c1a9f8e7d6c.min.js?2.20.5"></script>'), 'mtVideoConsent'), true);
 $check('video background: a bad colour dropped', str_contains(Consent::holdVideoBackground($g, 'red;}</script>'), 'col="",'), true);
+$v3 = Consent::holdVideoBackground('<script defer src="/media/templates/site/gridbox/js/gridbox.js?883f9e"></script>');
+$check('video background G3: after the deferred gridbox.js, from DOMContentLoaded when app is not there yet',
+    str_contains($v3, 'gridbox.js?883f9e"></script><script>(function(w,d){function go(){') && str_contains($v3, 'w.app?go():d.addEventListener("DOMContentLoaded",go)'), true);
 $check('video background: a colour kept', str_contains(Consent::holdVideoBackground($g, '#1a1a1a'), 'col="#1a1a1a",'), true);
+
+// a script of 3 MB (inline data of a page): the old (.*?) ran past PCRE's backtrack limit and the page came back empty
+$huge = '<html><body><script>var d="' . str_repeat('x', 3000000) . '";</script><script src="https://cdn.cookie-script.com/cookie-consent.js"></script></body></html>';
+$dropped = Consent::dropTermsFeed($huge);
+$check('a script of 3 MB: the page kept, TermsFeed still taken out', str_contains($dropped, '</body>') && strlen($dropped) > 3000000 && !str_contains($dropped, 'cookie-consent.js'), true);
 
 echo $fail ? "$fail FAILED\n" : "ALL PASS\n";
 exit($fail ? 1 : 0);

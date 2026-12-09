@@ -106,7 +106,8 @@ final class ListPages extends Feature
     public function hideEnded(string $html): string
     {
         $words = EndedItems::words((string) $this->plugin->params->get('list_hide_words', ''));
-        if ($words === [] || !str_contains($html, 'ba-blog-post-title')) {
+        // a page without a card's title (Gridbox 2's or 3's) is left by EndedItems::hide itself
+        if ($words === []) {
             return $html;
         }
         if ((string) $this->plugin->params->get('list_hide_where', 'home') !== 'all') {
@@ -122,7 +123,6 @@ final class ListPages extends Feature
         }
     }
 
-    /** A page of a Gridbox list (GET or HEAD) */
     /**
      * A change sent to Gridbox (a title saved): once it is done, the finished items get their end of
      * publishing, or lose it (EndedPages). In every list only: on the home page only, the archive still lists them.

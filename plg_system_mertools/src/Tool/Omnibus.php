@@ -75,6 +75,9 @@ final class Omnibus
     /** The <script> tag of a file of the site taken off a finished page (with the line break after it). */
     public static function dropScript(string $html, string $path): string
     {
+        if (stripos($html, $path) === false) {
+            return $html;
+        }
         $pattern = '#<script\b[^>]*\ssrc="[^"]*' . preg_quote($path, '#') . '(?:\?[^"]*)?"[^>]*>\s*</script>[ \t]*\R?#i';
 
         return preg_replace($pattern, '', $html) ?? $html;
@@ -401,7 +404,9 @@ final class Omnibus
      */
     public static function productLines(string $html, int $productId, array $lowest, string $template, array $currency): string
     {
-        if (!$lowest || !preg_match('#<div class="ba-add-to-cart-price">.*?</div>#s', $html, $m, PREG_OFFSET_CAPTURE)) {
+        // Gridbox 3: the prices in div.ba-add-to-cart-price-wrapper, which it empties at every redraw: the lines go after it
+        if (!$lowest || !preg_match('#<div class="ba-add-to-cart-price-wrapper\b[^"]*">(?:\s*<div class="ba-add-to-cart-price(?:-sale)?">(?:(?!</div>).)*</div>)*\s*</div>#s', $html, $m, PREG_OFFSET_CAPTURE)
+            && !preg_match('#<div class="ba-add-to-cart-price">.*?</div>#s', $html, $m, PREG_OFFSET_CAPTURE)) {
             return $html;
         }
         $lines = '';
@@ -426,16 +431,20 @@ final class Omnibus
         if (!$lowest) {
             return $html;
         }
-        $tile = '#(<(?:li|div)\b[^>]*\sclass="(?:[^"]*\s)?ba-store-app-product(?=[\s"])[^>]*>)(.*?)(?=<(?:li|div)\b[^>]*\sclass="(?:[^"]*\s)?ba-store-app-product(?=[\s"])|$)#s';
+        $tile = '#(' . PriceRequest::TILE . ')(.*?)(?=' . PriceRequest::TILE . '|$)#s';
 
         return preg_replace_callback($tile, static function (array $m) use ($lowest, $template, $currency): string {
             if (!preg_match('/\sdata-id="(\d+)"/', $m[1], $id) || !isset($lowest[(int) $id[1]]) || str_contains($m[2], 'mt-omnibus-list')
-                || !str_contains($m[2], 'ba-blog-post-add-to-cart-sale-price-wrapper')) {
+                || (!str_contains($m[2], 'ba-blog-post-add-to-cart-sale-price-wrapper') && !str_contains($m[2], 'ba-content-price-sale'))) {
                 return $m[0];
             }
             $line = '<span class="mt-omnibus-list">' . self::lineHtml($template, $lowest[(int) $id[1]], $currency) . '</span>';
-            // inside the price box, after its last price: the box ends before the wrapper's next element
+            // inside the price box, after its last price: the box ends before the wrapper's next element;
+            // Gridbox 3: after its box of the two prices in a row (div.ba-content-price-wrapper)
             $body = preg_replace('#(<div class="ba-blog-post-add-to-cart-price">(?:(?!</div>).)*?)(</div>)#s', '$1' . $line . '$2', $m[2], 1, $done);
+            if (!$done) {
+                $body = preg_replace('#(<div class="ba-content-price-wrapper">(?:\s*<div class="ba-content-price(?:-sale)?">(?:(?!</div>).)*</div>)*\s*</div>)#s', '$1' . $line, $m[2], 1, $done);
+            }
 
             return $done ? $m[1] . $body : $m[0];
         }, $html) ?? $html;

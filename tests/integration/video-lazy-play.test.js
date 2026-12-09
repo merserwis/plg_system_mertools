@@ -23,11 +23,27 @@ const setParams = (pairs) => sql(`UPDATE #__extensions SET params = JSON_SET(par
 const youtubeVideos = (items) => Object.keys(items).filter((k) => items[k] && items[k].type === 'video' && items[k].video && items[k].video.type === 'youtube');
 const styleOf = (id) => sql(`SELECT style FROM #__gridbox_pages WHERE id = ${Number(id)}`)[0][0];
 const count = (s) => { try { return youtubeVideos(JSON.parse(s)).length; } catch (e) { return 0; } };
-const ID = Number((sql(`SELECT id FROM #__gridbox_pages WHERE published = 1 AND page_category <> 'trashed'
+const withVideos = (n) => Number((sql(`SELECT id FROM #__gridbox_pages WHERE published = 1 AND page_category <> 'trashed'
   AND style LIKE '%"type":"video"%' AND style LIKE '%"video":{"type":"youtube"%' ORDER BY id`)
-  .find(([id]) => count(styleOf(id)) >= 2) || [0])[0]);
+  .find(([id]) => count(styleOf(id)) >= n) || [0])[0]);
+let ID = withVideos(2);
+// none with two (the Gridbox 3 copy has one Video on one page): a copy of its Video beside it for the test, its HTML
+// and style put back afterwards
+let FIXTURE = null;
+if (!ID && withVideos(1)) {
+  const one = withVideos(1);
+  const html = sql(`SELECT params FROM #__gridbox_pages WHERE id = ${one}`)[0][0];
+  const st = JSON.parse(styleOf(one));
+  const k = youtubeVideos(st)[0];
+  const m = new RegExp('<div class="ba-item-video ba-item" id="' + k + '"[^>]*>\\s*<div class="ba-video-wrapper[^"]*">\\s*<iframe[^>]*></iframe>\\s*</div>\\s*</div>').exec(html);
+  if (m) {
+    FIXTURE = { html, style: styleOf(one), items: { ...st, [k + '9']: st[k] } };
+    sql(`UPDATE #__gridbox_pages SET params = ${q(html.replace(m[0], m[0] + '\n' + m[0].replace(k, k + '9')))} WHERE id = ${one}`);
+    ID = one;
+  }
+}
 const style = ID ? styleOf(ID) : '{}';
-const items = JSON.parse(style);
+const items = FIXTURE ? FIXTURE.items : JSON.parse(style);
 const videos = youtubeVideos(items);
 const PAGE = URL_ + '/index.php?option=com_gridbox&view=page&id=' + ID;
 
@@ -95,8 +111,10 @@ run(async ({ login }) => {
     await page.close();
   } finally {
     sql(`UPDATE #__gridbox_pages SET style = ${q(style)} WHERE id = ${ID}`);
+    if (FIXTURE) sql(`UPDATE #__gridbox_pages SET params = ${q(FIXTURE.html)} WHERE id = ${ID}`);
     sql(`UPDATE #__extensions SET params = ${q(params)} WHERE ${PLUGIN}`);
     check('the page and the settings put back', sql(`SELECT style FROM #__gridbox_pages WHERE id = ${ID}`)[0][0] === style
+      && (!FIXTURE || sql(`SELECT params FROM #__gridbox_pages WHERE id = ${ID}`)[0][0] === FIXTURE.html)
       && sql(`SELECT params FROM #__extensions WHERE ${PLUGIN}`)[0][0] === params);
   }
 });

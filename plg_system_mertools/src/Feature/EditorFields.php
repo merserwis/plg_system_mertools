@@ -19,7 +19,6 @@ use Joomla\Database\ParameterType;
 
 final class EditorFields extends Feature
 {
-    /** setting => the name of the field in the editor (Gridbox replaces data tags in these four, not in the keywords) */
     /** Where the texts are set: the group of the settings => the app types of Gridbox it means ('' is a page of no app). */
     public const GROUPS = [
         'pages'    => ['', 'single'],

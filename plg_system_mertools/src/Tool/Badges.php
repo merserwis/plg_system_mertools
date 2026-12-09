@@ -101,13 +101,17 @@ final class Badges
 
     // ---------------------------------------------------------------- the stylesheet
 
+    /** a badge: Gridbox 2's span.ba-blog-post-badge (also MerTools' own on the product page), Gridbox 3's tiles' div.ba-content-badge */
+    private const BADGE = ':is(.ba-blog-post-badge,.ba-content-badge)';
+
     /**
      * The stylesheet of the site: the wrappers of the badges ($o['lists']: also those of Gridbox's lists,
      * else only those of the product page) in the look chosen.
      */
     public static function css(array $o): string
     {
-        $w = $o['lists'] ? 'body .ba-blog-post-badge-wrapper' : 'body .mt-badges-page';
+        // Gridbox 3's tiles: .ba-content-badge-wrapper > .ba-content-badge
+        $w = $o['lists'] ? 'body :is(.ba-blog-post-badge-wrapper,.ba-content-badge-wrapper)' : 'body .mt-badges-page';
 
         return self::base($w, 'body')
             . self::styleCss($o['style'], $w)
@@ -149,7 +153,7 @@ final class Badges
     /** What every look has: the wrapper over the picture (clicks go through it to the picture), the badge's box. */
     private static function base(string $w, string $root): string
     {
-        $b = $w . ' .ba-blog-post-badge';
+        $b = $w . ' ' . self::BADGE;
 
         return $w . '{position:absolute;z-index:2;margin:0;gap:.5em;pointer-events:none;font-size:var(--mt-fs,.75rem);'
             . 'max-width:calc(100% - 2 * var(--mt-off,20px))}'
@@ -162,7 +166,7 @@ final class Badges
     /** The shape of a badge; its colours come from --mt-c (the badge), --mt-t (text on it), --mt-ink (text on a light ground). */
     private static function styleCss(string $style, string $w): string
     {
-        $b = $w . ' .ba-blog-post-badge';
+        $b = $w . ' ' . self::BADGE;
 
         return match ($style) {
             'pill'     => $b . '{background:var(--mt-c);color:var(--mt-t);border-radius:999px;padding:.5em 1.1em;font-weight:600;letter-spacing:.01em;'
@@ -193,7 +197,7 @@ final class Badges
     /** The colours: Gridbox's of each badge (the text dark or light as it needs), dark, light, one colour. */
     private static function coloursCss(string $mode, string $w): string
     {
-        $b = $w . ' .ba-blog-post-badge';
+        $b = $w . ' ' . self::BADGE;
         // the text on a colour: white, or dark on a light colour where the browser can tell
         $auto = '@supports (color:oklch(from red l c h)){' . $b . '{--mt-t:oklch(from var(--mt-c) clamp(0,(.78 - l) * 1000,1) 0 0 / 1)}}';
         // the colour darkened enough to read on a light ground (also a yellow)
@@ -204,7 +208,7 @@ final class Badges
             'light' => $b . '{--mt-c:' . self::LIGHT . ';--mt-t:' . self::DARK . ';--mt-ink:' . self::DARK . '}',
             'one'   => $b . '{--mt-c:var(--mt-one,' . self::DARK . ');--mt-t:#fff;' . $ink . '}' . $auto,
             default => $b . '{--mt-c:var(--badge-color,' . self::DARK . ');--mt-t:#fff;--mt-tg:var(--title-inverse,#fff);' . $ink . '}'
-                . $w . ' .ba-blog-post-badge.out-of-stock-badge{--mt-c:' . self::OUT_OF_STOCK . '}' . $auto,
+                . $b . '.out-of-stock-badge{--mt-c:' . self::OUT_OF_STOCK . '}' . $auto,
         };
     }
 
@@ -220,7 +224,7 @@ final class Badges
             . ($left ? 'left:var(--mt-off,20px);right:auto' : 'right:var(--mt-off,20px);left:auto') . ';--mt-align:flex-' . ($left ? 'start' : 'end')
             . ($left ? '' : ';--mt-flip:-1') . '}';
         if ($lists && $corner === 'tr') {
-            $css .= $w . ':has(~ .ba-blog-post-wishlist-wrapper){top:calc(var(--mt-off,20px) + 3.25rem)}';
+            $css .= $w . ':has(~ :is(.ba-blog-post-wishlist-wrapper,.ba-content-wishlist)){top:calc(var(--mt-off,20px) + 3.25rem)}';
         }
 
         return $css;
@@ -345,20 +349,22 @@ final class Badges
         if (!$texts) {
             return $html;
         }
-        $tile = '#(<(?:li|div)\b[^>]*\sclass="(?:[^"]*\s)?ba-store-app-product(?=[\s"])[^>]*>)(.*?)(?=<(?:li|div)\b[^>]*\sclass="(?:[^"]*\s)?ba-store-app-product(?=[\s"])|$)#s';
+        $tile = '#(' . PriceRequest::TILE . ')(.*?)(?=' . PriceRequest::TILE . '|$)#s';
 
         return preg_replace_callback($tile, static function (array $m) use ($texts): string {
             if (!preg_match('/\sdata-id="(\d+)"/', $m[1], $id) || !isset($texts[(int) $id[1]])) {
                 return $m[0];
             }
             [$from, $to] = $texts[(int) $id[1]];
-            // the tile's own wrapper (that of the product page, MerTools', has a class more)
-            $body = preg_replace_callback('#<div class="ba-blog-post-badge-wrapper">.*?</div>#s', static fn (array $w): string => (string) preg_replace_callback(
-                '#(<span class="ba-blog-post-badge"[^>]*>)\s*([^<]*?)\s*(</span>)#',
-                static fn (array $b): string => html_entity_decode($b[2], ENT_QUOTES | ENT_HTML5, 'UTF-8') === $from
-                    ? $b[1] . htmlspecialchars($to, ENT_QUOTES, 'UTF-8') . $b[3] : $b[0],
-                $w[0]
-            ), $m[2], 1);
+            // the tile's own wrapper (that of the product page, MerTools', has a class more); Gridbox 3: divs
+            // .ba-content-badge in .ba-content-badge-wrapper
+            $body = preg_replace_callback('#<div class="ba-blog-post-badge-wrapper">.*?</div>|<div class="ba-content-badge-wrapper">(?:\s*<div\b[^>]*>[^<]*</div>)*\s*</div>#s',
+                static fn (array $w): string => (string) preg_replace_callback(
+                    '#(<(span|div) class="ba-(?:blog-post|content)-badge\s*"[^>]*>)\s*([^<]*?)\s*(</\2>)#',
+                    static fn (array $b): string => html_entity_decode($b[3], ENT_QUOTES | ENT_HTML5, 'UTF-8') === $from
+                        ? $b[1] . htmlspecialchars($to, ENT_QUOTES, 'UTF-8') . $b[4] : $b[0],
+                    $w[0]
+                ), $m[2], 1);
 
             return $body === null ? $m[0] : $m[1] . $body;
         }, $html) ?? $html;
@@ -381,8 +387,9 @@ final class Badges
 
     /**
      * The badges put into each picture of the product on a page: its slideshows (over the picture, as the
-     * first child of the slides' box — Gridbox's script takes only the slides from it) and the first
-     * picture of its galleries. Pictures that have them already are left as they are.
+     * first child of the slides' box — Gridbox's script takes only the slides from it; Gridbox 3: of
+     * .ba-slideshow-wrapper, as it rewrites the .ba-slideshow-track in it) and the first picture of its
+     * galleries (Gridbox 3: .ba-gallery-thumb). Pictures that have them already are left as they are.
      */
     public static function inject(string $html, string $wrapper): string
     {
@@ -391,13 +398,13 @@ final class Badges
         }
         // the box of the slides of a product slideshow
         $html = (string) preg_replace_callback(
-            '#(<div\b[^>]*\bclass="ba-item-product-slideshow\b[^"]*"[^>]*>(?:(?!\bclass="ba-item-)[^<]|<)*?<div\b[^>]*\bclass="slideshow-content\b[^"]*"[^>]*>)#',
+            '#(<div\b[^>]*\bclass="ba-item-product-slideshow\b[^"]*"[^>]*>(?:(?!\bclass="ba-item-)[^<]|<)*?<div\b[^>]*\bclass="(?:slideshow-content\b|(?:[^"]*\s)?ba-slideshow-wrapper(?=[\s"]))[^"]*"[^>]*>)#',
             static fn (array $m): string => $m[1] . $wrapper,
             $html
         );
         // the first picture of a product gallery
         $html = (string) preg_replace_callback(
-            '#(<div\b[^>]*\bclass="ba-item-product-gallery\b[^"]*"[^>]*>(?:(?!\bclass="ba-item-)[^<]|<)*?<div\b[^>]*\bclass=")(ba-gridbox-gallery-image\b[^"]*)("[^>]*>)#',
+            '#(<div\b[^>]*\bclass="ba-item-product-gallery\b[^"]*"[^>]*>(?:(?!\bclass="ba-item-)[^<]|<)*?<div\b[^>]*\bclass=")((?:ba-gridbox-gallery-image|ba-gallery-thumb)\b[^"]*)("[^>]*>)#',
             static fn (array $m): string => $m[1] . $m[2] . ' mt-badge-host' . $m[3] . $wrapper,
             $html
         );

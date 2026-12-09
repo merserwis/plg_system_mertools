@@ -13,6 +13,11 @@
  *    "zł netto" (prices without tax) showed the total with tax as "5 897,85 zł netto". The rows of the
  *    total (total, paying now, left to pay) say "brutto" instead; the rows of the tax drop the word —
  *    a tax is neither net nor gross. Only a currency with the word "netto" is changed.
+ *
+ * Gridbox 3 gives the drop-down fields the inner space of the text fields itself (no style needed); its
+ * order form writes each amount with its currency in one text (.ba-order-price-value): the total
+ * (.ba-order-total) says "brutto", the taxes (.ba-order-tax, .ba-order-shipping-tax) drop the word; its
+ * rows of paying now and left to pay have no class of their own and stay as they are.
  */
 
 namespace Merserwis\Plugin\System\MerTools\Tool;
@@ -53,7 +58,8 @@ final class Checkout
     /** The checkout page with both changes; any other page as it is. */
     public static function apply(string $html, string $nonce = ''): string
     {
-        if (str_contains($html, 'ba-item-checkout-form') && !str_contains($html, 'id="mertools-checkout"')) {
+        // Gridbox 3 (its fields class="ba-checkout-form-field") pads the drop-down fields as the text fields
+        if (str_contains($html, 'ba-item-checkout-form') && !str_contains($html, 'id="mertools-checkout"') && !str_contains($html, 'class="ba-checkout-form-field"')) {
             $head = stripos($html, '</head>');
             if ($head !== false) {
                 $attr = $nonce === '' ? '' : ' nonce="' . htmlspecialchars($nonce, ENT_QUOTES) . '"';
@@ -67,28 +73,31 @@ final class Checkout
     /** The currency of the rows of the total and of the tax (see above). */
     public static function currencyWords(string $html): string
     {
-        if (!str_contains($html, 'ba-checkout-order-form-total-wrapper') || stripos($html, 'netto') === false) {
+        if (stripos($html, 'netto') === false) {
             return $html;
         }
         $rows = implode('|', array_map('preg_quote', array_merge(self::GROSS, self::TAX)));
-        $new  = preg_replace_callback(
-            '#(<div class="ba-checkout-order-form-row ba-checkout-order-form-(' . $rows . ')"[^>]*>(?:(?!</div>)[^<]|<(?!/div>))*?'
-            . '<span class="ba-checkout-order-price-currency"[^>]*>)([^<]*)#',
-            static function (array $m): string {
-                if (\in_array($m[2], self::GROSS, true)) {
-                    $text = preg_replace_callback('#\bnetto\b#iu', static fn (array $w): string => self::gross($w[0]), $m[3]);
-                } else {
-                    $text = preg_replace('#\s*\bnetto\b#iu', '', $m[3]);
-                    // a currency that is only the word keeps it: something has to stand by the amount
-                    $text = trim((string) $text) === '' ? $m[3] : $text;
-                }
+        // $m: 1 what comes before the text, 2 the kind of the row, 3 the text with the currency
+        $word = static function (array $m): string {
+            if (\in_array($m[2], self::GROSS, true)) {
+                $text = preg_replace_callback('#\bnetto\b#iu', static fn (array $w): string => self::gross($w[0]), $m[3]);
+            } else {
+                $text = preg_replace('#\s*\bnetto\b#iu', '', $m[3]);
+                // a currency that is only the word keeps it: something has to stand by the amount
+                $text = trim((string) $text) === '' ? $m[3] : $text;
+            }
 
-                return $m[1] . ($text ?? $m[3]);
-            },
-            $html
-        );
+            return $m[1] . ($text ?? $m[3]);
+        };
+        if (str_contains($html, 'ba-checkout-order-form-total-wrapper')) {
+            $html = preg_replace_callback('#(<div class="ba-checkout-order-form-row ba-checkout-order-form-(' . $rows . ')"[^>]*>(?:(?!</div>)[^<]|<(?!/div>))*?'
+                . '<span class="ba-checkout-order-price-currency"[^>]*>)([^<]*)#', $word, $html) ?? $html;
+        }
+        if (str_contains($html, 'ba-order-summary')) {
+            $html = preg_replace_callback('#(<div class="ba-order-row ba-order-(' . $rows . ')">(?:(?!class="ba-order-row).)*?<div class="ba-order-price-value">)([^<]*)#s', $word, $html) ?? $html;
+        }
 
-        return $new ?? $html;
+        return $html;
     }
 
     /** "brutto" written as the word it replaces was: NETTO → BRUTTO, Netto → Brutto. */

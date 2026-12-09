@@ -41,6 +41,11 @@ $check('a list with posts is not empty', Pagination::emptyList($list), false);
 $check('an empty list', Pagination::emptyList($empty), true);
 $check('no list on the page', Pagination::emptyList('<div class="ba-item-recent-posts"></div>'), false);
 $check('two lists, one with posts', Pagination::emptyList($empty . $list), false);
+// Gridbox 3 (CategoryList, ClassInjector): neither class first in its attribute
+$list3  = '<div class="ba-item ba-item-category-list" id="item-15003687280" style=""><div class="ba-content-controls"></div>'
+    . '<div class="ba-layout-grid ba-content-list">    <div class="ba-content-wrapper ba-border" data-id="1900"></div></div></div>';
+$empty3 = '<div class="ba-item ba-item-category-list" id="item-1" style=""><div class="ba-content-controls"></div><div class="ba-layout-grid ba-content-list"></div><div class="ba-content-pagination"></div></div>';
+$check('G3: a list with posts is not empty, an empty one is', [Pagination::emptyList($list3), Pagination::emptyList($empty3), Pagination::emptyList($empty3 . $list3)], [false, true, false]);
 $check('noindex replaces the robots', Pagination::noindex('<title>a</title><meta name="robots" content="index, follow">'), '<title>a</title><meta name="robots" content="noindex, follow">');
 $check('noindex added after the title', Pagination::noindex('<title>a</title>'), "<title>a</title>\n\t<meta name=\"robots\" content=\"noindex, follow\">");
 

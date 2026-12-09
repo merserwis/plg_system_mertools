@@ -186,15 +186,37 @@
     let files = [];
     let fields = null;
     let run = 0;
+    // Gridbox's own choice of a CSV file
+    const own = wrap.querySelector('.csv-import-options input[type="file"], input[type="file"][accept=".csv"]');
+    // the file Gridbox's dialog takes (null: none, its Next off): Gridbox 2 keeps it in app.csv.file; Gridbox 3 reads
+    // it from the change of its file field (ImportCSV.setFile), so it is put there as if it was chosen
+    let feeding = false;
+    const give = (file) => {
+      if (app.csv) {
+        app.csv.file = file;
+        document.querySelectorAll('.apply-csv-import').forEach((b) => b.classList.toggle('active-button', !!file));
+        return;
+      }
+      const list = new DataTransfer();
+      if (file) list.items.add(file);
+      own.files = list.files;
+      feeding = true;
+      own.dispatchEvent(new Event('change', { bubbles: true }));
+      feeding = false;
+    };
+    const given = () => (app.csv ? app.csv.file : own.files[0]) || null;
+    // the fields of the app, as Gridbox's export reads them (Gridbox 3: the task of its controller "app")
+    const appCells = () => (app.csv
+      ? window.makeFetchRequest(app.csv.url + 'getAppCells', { id: app.csv.app_id, pks: [] })
+      : app.fetch('index.php?option=com_gridbox&task=app.getAppCells', { id: document.getElementById('adminForm').blog.value, pks: [] }).then((t) => JSON.parse(t)));
     const build = async () => {
       // no documents (none chosen, or a CSV file chosen after them): Gridbox's own choice is left as it is
       if (!files.length) return;
       // while the documents are read again Gridbox's Next takes no file: none of an earlier choice (Publish, category…)
       const mine = ++run;
-      app.csv.file = null;
-      document.querySelectorAll('.apply-csv-import').forEach((b) => b.classList.remove('active-button'));
+      give(null);
       report.textContent = '';
-      fields = fields || await window.makeFetchRequest(app.csv.url + 'getAppCells', { id: app.csv.app_id, pks: [] }).then((j) => (j && j.fields) || {});
+      fields = fields || await appCells().then((j) => (j && j.fields) || {});
       if (mine !== run) return;
       if (!restSel.options.length) {
         opt(restSel, '', T.restNone);
@@ -222,12 +244,11 @@
       });
       if (!rows.length || mine !== run) return;
       // the file Gridbox's dialog takes: one of its own kind
-      app.csv.file = new File([toCsv(rows)], 'markdown-' + rows.length + '.csv', { type: 'text/csv' });
       const type = wrap.querySelector('.csv-file-type');
       if (type) { type.value = 'gridbox'; type.dispatchEvent(new Event('change', { bubbles: true })); }
-      const own = wrap.querySelector('.trigger-csv-import');
-      if (own) own.value = say(T.chosen, rows.length);
-      document.querySelectorAll('.apply-csv-import').forEach((b) => b.classList.add('active-button'));
+      give(new File([toCsv(rows)], 'markdown-' + rows.length + '.csv', { type: 'text/csv' }));
+      const shown = wrap.querySelector('.trigger-csv-import');
+      if (shown) shown.value = say(T.chosen, rows.length);
     };
     trigger.addEventListener('click', () => input.click());
     trigger.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
@@ -235,20 +256,19 @@
       files = [...(input.files || [])];
       input.value = '';
       // no documents any more: the file made of the earlier ones goes (one chosen in Gridbox's own way stays)
-      if (!files.length && app.csv.file && /^markdown-\d+\.csv$/.test(app.csv.file.name)) {
+      if (!files.length && given() && /^markdown-\d+\.csv$/.test(given().name)) {
         run++;
-        app.csv.file = null;
-        document.querySelectorAll('.apply-csv-import').forEach((b) => b.classList.remove('active-button'));
+        give(null);
       }
       trigger.value = files.length ? say(T.files, files.length) : '';
       box.querySelectorAll('.mt-mdcsv-options').forEach((el) => { el.style.display = files.length ? 'flex' : 'none'; });
       build().catch(() => { report.textContent = T.fail; });
     });
     [category, restSel, published].forEach((el) => el.addEventListener('change', () => build().catch(() => { report.textContent = T.fail; })));
-    const own = wrap.querySelector('.csv-import-options input[type="file"], input[type="file"][accept=".csv"]');
     // a CSV file chosen after the documents: Gridbox's own choice again, and a reading of documents still going on dropped
     if (own) {
       own.addEventListener('change', () => {
+        if (feeding) return;
         run++;
         files = [];
         trigger.value = '';
@@ -259,10 +279,14 @@
     wrap.append(box);
   };
 
-  // Gridbox puts the options of its first step into the dialog each time it opens it
+  // Gridbox 2 puts the options of its first step into the dialog each time it opens it; Gridbox 3 has its dialog in
+  // the page, the same for the list of an app and of the orders (only an app's list has its id in the form)
   const look = () => {
     const wrap = document.querySelector('.csv-import-options.csv-content-wrapper');
     if (wrap && wrap.querySelector('.csv-file-type') && app && app.csv && app.csv.url) attach(wrap);
+    const three = document.querySelector('#import-csv-modal .modal-body');
+    const form = document.getElementById('adminForm');
+    if (three && app && !app.csv && typeof app.fetch === 'function' && form && form.blog && three.querySelector('input[type="file"]')) attach(three);
   };
   new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
   look();

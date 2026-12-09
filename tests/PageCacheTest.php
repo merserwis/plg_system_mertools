@@ -103,6 +103,9 @@ $check('a page view (logged in)', PageCache::changes('GET', false, 'com_gridbox'
 $check('guest posting a save task', PageCache::changes('POST', true, 'com_content', 'article.save'), false);
 $check('order (guest)', PageCache::changes('POST', true, 'com_gridbox', 'store.createOrder'), true);
 $check('payment callback (GET)', PageCache::changes('GET', true, 'com_gridbox', 'store.payuplCallback'), true);
+$check('G3 payment tasks (PaymentController: submit, webhook, payProWebhook)', [PageCache::changes('GET', true, 'com_gridbox', 'payment.submit'),
+    PageCache::changes('POST', true, 'com_gridbox', 'payment.webhook'), PageCache::changes('POST', true, 'com_gridbox', 'payment.payProWebhook'),
+    PageCache::changes('GET', true, 'com_gridbox', 'payment.other')], [true, true, true, false]);
 $check('comment (guest)', PageCache::changes('POST', true, 'com_gridbox', 'comments.sendCommentMesssage'), true);
 $check('add to cart (guest)', PageCache::changes('POST', true, 'com_gridbox', 'store.addProductToCart'), false);
 

@@ -7,6 +7,7 @@
  */
 
 define('_JEXEC', 1);
+require __DIR__ . '/../plg_system_mertools/src/Tool/Speedup.php';
 require __DIR__ . '/../plg_system_mertools/src/Tool/PostRows.php';
 
 use Merserwis\Plugin\System\MerTools\Tool\PostRows;
@@ -35,6 +36,11 @@ $check('style in the head', str_contains($html, '<style id="mertools-rows">') &&
 $check('only once', PostRows::apply($html), $html);
 $check('page without rows unchanged', PostRows::apply($page(str_replace(' mt-rows-2', '', $slider))), $page(str_replace(' mt-rows-2', '', $slider)));
 $check('page without gridbox.js unchanged', PostRows::apply($page($slider, '')), $page($slider, ''));
+// Gridbox 3 (PostSliderFix): its post slider is a carousel of .ba-content-wrapper in .ba-carousel-track, no slides to group: left alone
+$slider3 = '<div class="ba-item ba-item-recent-posts-slider mt-rows-2" id="item-1"><div class="ba-carousel-wrapper"><div class="ba-carousel-track">'
+    . '<div class="ba-content-wrapper" data-id="1"></div></div></div></div>';
+$g3 = '<script defer src="/media/templates/site/gridbox/js/gridbox.js?883f9e"></script>';
+$check('G3: the carousel of a post slider left as Gridbox makes it', PostRows::apply($page($slider3, $g3)), $page($slider3, $g3));
 
 // gridbox.js deferred by another optimiser: the script is still added, and waits for Gridbox
 $deferred = '<script defer src="/templates/gridbox/js/gridbox.js"></script>';
@@ -50,5 +56,8 @@ $check('posts keep their first order', str_contains($html, 'p.mtI=i') && str_con
 $html = PostRows::apply($page($slider), 'n0nce"x');
 $check('nonce on the script', str_contains($html, $gb . '<script nonce="n0nce&quot;x">(function(w,d){'), true);
 $check('nonce on the style', str_contains($html, '<style id="mertools-rows" nonce="n0nce&quot;x">'), true);
+// Gridbox's compress_js: its scripts joined into one file of templates/gridbox/js/min/
+$min  = '<script src="/templates/gridbox/js/min/0123abcd.min.js?1.2"></script>';
+$check('compress_js: script right after the joined file', str_contains(PostRows::apply($page($slider, $min)), $min . '<script>(function(w,d){'), true);
 echo $fail ? "$fail FAILED\n" : "ALL PASS\n";
 exit($fail ? 1 : 0);

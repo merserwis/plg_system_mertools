@@ -284,7 +284,8 @@ final class PageCache
         if ($option !== 'com_gridbox') {
             return false;
         }
-        if (preg_match('/^store\.(createOrder|setOrder|updateOrder|payAuthorize|stripeCharges|\w+Callback|submit\w*)$/i', $task)) {
+        // Gridbox 3 took the payment gateways to payment.submit, payment.webhook and payment.payProWebhook
+        if (preg_match('/^store\.(createOrder|setOrder|updateOrder|payAuthorize|stripeCharges|\w+Callback|submit\w*)$|^payment\.(submit|webhook|payProWebhook)$/i', $task)) {
             return true;
         }
 
@@ -410,7 +411,12 @@ final class PageCache
             return;
         }
         $now = microtime(true);
-        @file_put_contents($this->dir . '/purged', sprintf('%.6F', $now), LOCK_EX);
+        // written whole under another name, then moved: a reader never sees it empty (time 0 would keep an old page)
+        $tmp = $this->dir . '/purged.' . getmypid() . '.tmp';
+        if (@file_put_contents($tmp, sprintf('%.6F', $now)) === false || !@rename($tmp, $this->dir . '/purged')) {
+            @unlink($tmp);
+            @file_put_contents($this->dir . '/purged', sprintf('%.6F', $now), LOCK_EX);
+        }
         $this->purged = $now;
         if (!$files) {
             return;

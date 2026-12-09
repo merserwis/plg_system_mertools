@@ -12,6 +12,8 @@ const { URL_, check, sql, run, install } = require('./lib');
 const PLUGIN = "element = 'mertools' AND folder = 'system' AND type = 'plugin'";
 const params = sql(`SELECT params FROM #__extensions WHERE ${PLUGIN}`)[0][0];
 const site = sql('SELECT id, compress_js FROM #__gridbox_website LIMIT 1')[0];
+// Gridbox 3 joins no scripts with compress_js: its template's gridbox.js stays, the wrap right after it
+const THREE = /^3/.test(sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache, '$.version')) FROM #__extensions WHERE element = 'com_gridbox' AND type = 'component'")[0][0]);
 const q = (s) => "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
 const setParams = (pairs) => sql(`UPDATE #__extensions SET params = JSON_SET(params, ${Object.entries(pairs).map(([k, v]) => `'$.${k}', ${q(v)}`).join(', ')}) WHERE ${PLUGIN}`);
 
@@ -36,8 +38,10 @@ run(async ({ login }) => {
     setParams({ speed_video: '1', speed_popups: '1', speed_cache: '0' });
     sql(`UPDATE #__gridbox_website SET compress_js = 1 WHERE id = ${site[0]}`);
     const on = await look();
-    const min = /<script\b[^>]*src="[^"]*templates\/gridbox\/js\/min\/[0-9a-f]+\.min\.js[^"]*"[^>]*><\/script>/.exec(on.html);
-    check('Gridbox joins its scripts (compress_js), no gridbox.js of its own', !!min && !/templates\/gridbox\/js\/gridbox\.js/.test(on.html), (min || [''])[0]);
+    const min = THREE ? /<script\b[^>]*src="[^"]*templates\/site\/gridbox\/js\/gridbox\.js[^"]*"[^>]*><\/script>/.exec(on.html)
+      : /<script\b[^>]*src="[^"]*templates\/gridbox\/js\/min\/[0-9a-f]+\.min\.js[^"]*"[^>]*><\/script>/.exec(on.html);
+    if (THREE) check('Gridbox 3 with compress_js: its gridbox.js, no joined file', !!min && !/templates\/(?:site\/)?gridbox\/js\/min\//.test(on.html), (min || [''])[0]);
+    else check('Gridbox joins its scripts (compress_js), no gridbox.js of its own', !!min && !/templates\/gridbox\/js\/gridbox\.js/.test(on.html), (min || [''])[0]);
     // right after it: only MerTools' inline wraps (the one of popups, put there later, comes first), no other script
     const after = min ? on.html.slice(min.index + min[0].length) : '';
     const wrap = after.indexOf('a.mtVideoDelay=1');

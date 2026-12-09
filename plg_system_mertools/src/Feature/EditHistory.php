@@ -20,6 +20,7 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 use Merserwis\Plugin\System\MerTools\Extension\MerTools;
+use Merserwis\Plugin\System\MerTools\Tool\GridboxStamp;
 use Merserwis\Plugin\System\MerTools\Tool\History;
 
 final class EditHistory extends Feature
@@ -135,6 +136,26 @@ final class EditHistory extends Feature
     }
 
     /**
+     * Gridbox 2's link to the editor of a page, task=gridbox.edit&id=… (the history's links, those of the action log
+     * and of the missing pages, also the ones already written): Gridbox 3 has no such task, so the editor is opened
+     * here, for a user who may edit, as Gridbox 2 did.
+     */
+    public function editLink(): void
+    {
+        $app   = $this->plugin->app();
+        $input = $app->getInput();
+        if ($input->getCmd('option') !== 'com_gridbox' || strtolower($input->getCmd('task', '')) !== 'gridbox.edit' || !GridboxStamp::three()) {
+            return;
+        }
+        $id   = $input->getInt('id', 0);
+        $user = $app->getIdentity();
+        if ($id <= 0 || !$user || !$user->authorise('core.edit', 'com_gridbox')) {
+            return;
+        }
+        $app->redirect(Uri::root() . 'index.php?option=com_gridbox&view=editor&tmpl=component&id=' . $id);
+    }
+
+    /**
      * The Gridbox lists (apps, pages, trash): under the title of each page its last change - when and
      * who - as a link to the whole history of the page (a window, mertools-history.js).
      */
@@ -146,7 +167,7 @@ final class EditHistory extends Feature
         }
         $app   = $this->plugin->app();
         $input = $app->getInput();
-        if ($input->getCmd('option') !== 'com_gridbox' || !\in_array($input->getCmd('view', ''), ['apps', 'pages', 'trashed'], true)
+        if ($input->getCmd('option') !== 'com_gridbox' || !\in_array($input->getCmd('view', ''), ['apps', 'app', 'pages', 'trashed'], true)
             || $input->getCmd('format', 'html') !== 'html') {
             return;
         }

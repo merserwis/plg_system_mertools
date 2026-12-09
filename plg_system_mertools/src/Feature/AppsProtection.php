@@ -17,6 +17,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
+use Merserwis\Plugin\System\MerTools\Tool\Tick;
 use Merserwis\Plugin\System\MerTools\Extension\MerTools;
 use Merserwis\Plugin\System\MerTools\Tool\AppGuard;
 
@@ -50,60 +51,69 @@ final class AppsProtection extends Feature
     }
 
     /**
-     * Gridbox's deletion of an app (the X of its card, the trash icon in a folder of apps, Delete app in
-     * the toolbar of a single page app): refused for a locked app; an app that may be deleted is copied
-     * first and, by the setting, not deleted when the copy fails. Gridbox asks for no form token there,
-     * so every method is checked.
+     * Gridbox's deletion of an app (2: the X of its card, the trash icon in a folder of apps, Delete app in the
+     * toolbar of a single page app; 3: Delete in the list of apps, also for several ticked at once): refused when
+     * any of them is locked; apps that may be deleted are copied first and, by the setting, not deleted when a copy
+     * fails. Gridbox asks for no form token there, so every method is checked.
      */
     public function appDeleteGuard(): void
     {
         $app   = $this->plugin->app();
         $input = $app->getInput();
-        if ($input->getCmd('option') !== 'com_gridbox' || !AppGuard::isDeleteTask((string) $input->getString('task', ''))) {
+        $task  = (string) $input->getString('task', '');
+        if ($input->getCmd('option') !== 'com_gridbox' || !AppGuard::isDeleteTask($task)) {
             return;
         }
-        $id   = $input->getInt('blog', 0);
+        $ids  = AppGuard::deleteIds($task, ['blog' => $input->getInt('blog', 0), 'context-item' => $input->getInt('context-item', 0),
+            'cid' => $input->get('cid', [], 'array')]);
         $user = $app->getIdentity();
-        if ($id <= 0 || !$user || $user->guest) {
+        if ($ids === null) {
+            $this->plugin->loadLanguage();
+            $this->appRefuse(Text::_('PLG_SYSTEM_MERTOOLS_APPS_UI_ERROR'));
+        }
+        if (!$ids || !$user || $user->guest) {
             return;
         }
         $this->plugin->loadLanguage();
-        $title = '#' . $id;
         $guard = null;
+        $apps  = null;
         try {
             $guard = $this->appGuard();
             $apps  = $guard->apps();
-            if (!isset($apps[$id])) {
-                // no such app: Gridbox has nothing to delete
-                return;
-            }
-            $title = $apps[$id]['title'];
         } catch (\Throwable $e) {
             // without the database the lock still holds; the copy below fails
         }
-        if (!AppGuard::deletable($id, $this->appsProtected(), $this->appsUnlocked())) {
-            $this->appRefuse(Text::sprintf('PLG_SYSTEM_MERTOOLS_APPS_REFUSED', $title));
+        // no such app: Gridbox has nothing to delete
+        $ids   = $apps === null ? $ids : array_values(array_filter($ids, static fn (int $id): bool => isset($apps[$id])));
+        $title = static fn (int $id): string => (string) ($apps[$id]['title'] ?? '#' . $id);
+        // every lock first: nothing is copied when the deletion is refused anyway
+        foreach ($ids as $id) {
+            if (!AppGuard::deletable($id, $this->appsProtected(), $this->appsUnlocked())) {
+                $this->appRefuse(Text::sprintf('PLG_SYSTEM_MERTOOLS_APPS_REFUSED', $title($id)));
+            }
         }
-        if (!(int) $this->plugin->params->get('apps_backup_delete', 1)) {
+        if (!$ids || !(int) $this->plugin->params->get('apps_backup_delete', 1)) {
             return;
         }
         $required = (bool) (int) $this->plugin->params->get('apps_backup_required', 1);
-        try {
-            if (!$guard) {
-                throw new \RuntimeException(Text::_('PLG_SYSTEM_MERTOOLS_APPS_UI_ERROR'));
-            }
-            @set_time_limit(300);
-            $copy = $guard->backup($id, 'delete', (int) $user->id, MerTools::userLabel($user), gmdate('Y-m-d H:i:s'));
-        } catch (\Throwable $e) {
-            if ($required) {
-                $this->appRefuse(Text::sprintf('PLG_SYSTEM_MERTOOLS_APPS_BACKUP_FAILED', $title, $e->getMessage()));
-            }
+        @set_time_limit(300);
+        foreach ($ids as $id) {
+            try {
+                if (!$guard) {
+                    throw new \RuntimeException(Text::_('PLG_SYSTEM_MERTOOLS_APPS_UI_ERROR'));
+                }
+                $copy = $guard->backup($id, 'delete', (int) $user->id, MerTools::userLabel($user), gmdate('Y-m-d H:i:s'));
+            } catch (\Throwable $e) {
+                if ($required) {
+                    $this->appRefuse(Text::sprintf('PLG_SYSTEM_MERTOOLS_APPS_BACKUP_FAILED', $title($id), $e->getMessage()));
+                }
 
-            return;
-        }
-        // files left out of the copy (too large, unreadable) would be gone for good: no whole copy, no deletion
-        if ($required && (int) ($copy['skipped'] ?? 0) > 0) {
-            $this->appRefuse(Text::sprintf('PLG_SYSTEM_MERTOOLS_APPS_BACKUP_INCOMPLETE', $title, (int) $copy['skipped']));
+                continue;
+            }
+            // files left out of the copy (too large, unreadable) would be gone for good: no whole copy, no deletion
+            if ($required && (int) ($copy['skipped'] ?? 0) > 0) {
+                $this->appRefuse(Text::sprintf('PLG_SYSTEM_MERTOOLS_APPS_BACKUP_INCOMPLETE', $title($id), (int) $copy['skipped']));
+            }
         }
     }
 
@@ -229,12 +239,10 @@ final class AppsProtection extends Feature
         if ($every !== 'daily' && $every !== 'weekly') {
             return;
         }
-        $gate = MerTools::cacheBase() . '/mertools-apps-tick';
         $now  = time();
-        if (is_file($gate) && (int) @filemtime($gate) > $now - 3600) {
-            return;
-        }
-        if (!@touch($gate)) {
+        // one worker at a time (two at once would copy the same large app twice); held until the method ends
+        $tick = Tick::claim(MerTools::cacheBase() . '/mertools-apps-tick', 3600, $now);
+        if (!$tick) {
             return;
         }
         // where the visitor has to wait for it, one app per hour

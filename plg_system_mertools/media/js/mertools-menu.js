@@ -87,7 +87,7 @@
   }
 
   function bindHold(ul) {
-    if (ul.closest('.clickable-dropdown, .vertical-menu')) { return; }
+    if (ul.closest('.clickable-dropdown, .vertical-menu, .menu-vertical')) { return; } // Gridbox 3: menu-vertical
     topItems(ul).forEach(function (li) {
       if (!panelOf(li)) {
         li.addEventListener('pointerenter', onEnter);
@@ -109,7 +109,7 @@
   // a horizontal menu: no top item takes a whole line of the menu (in hamburger mode and in a vertical
   // menu every item is as wide as the menu, so they stand one under another without wrapping)
   function horizontal(ul, items) {
-    if (ul.closest('.vertical-menu')) { return false; }
+    if (ul.closest('.vertical-menu, .menu-vertical')) { return false; }
     var width = ul.clientWidth;
     return width > 0 && items.every(function (li) { return li.getBoundingClientRect().width < width - 1; });
   }

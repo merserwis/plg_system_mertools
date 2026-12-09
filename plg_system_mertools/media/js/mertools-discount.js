@@ -41,34 +41,47 @@
 
   const setup = (pricing) => {
     if (pricing.dataset.mtDiscount) return;
-    const price = pricing.querySelector('.blog-post-editor-options-group[data-field-key="price"] input');
-    const sale = pricing.querySelector('.blog-post-editor-options-group[data-field-key="sale_price"] input');
+    // the price fields: .blog-post-editor-options-group in Gridbox 2, .ba-field-group in Gridbox 3
+    const price = pricing.querySelector('[data-field-key="price"] input');
+    const sale = pricing.querySelector('[data-field-key="sale_price"] input');
     if (!price || !sale) return;
     pricing.dataset.mtDiscount = '1';
     const saleWrapper = sale.closest('.field-editor-price-wrapper');
-    // a small line under the sale price, in Gridbox's own field style, inside the same field (the
-    // three-per-row layout of Gridbox stays as it is)
-    const line = document.createElement('div');
-    line.className = 'mt-discount-line';
     const id = 'mt-discount-' + Math.random().toString(36).slice(2, 8);
     const label = document.createElement('label');
-    label.className = 'ba-field-editor-label';
     label.htmlFor = id;
     label.textContent = cfg.label;
-    const wrap = document.createElement('div');
-    wrap.className = 'field-editor-price-wrapper right-currency-position mt-discount-wrap';
-    const unit = document.createElement('span');
-    unit.className = 'field-editor-price-currency';
-    unit.textContent = '%';
     const input = document.createElement('input');
     input.type = 'text';
     input.id = id;
     input.setAttribute('inputmode', 'decimal');
     input.setAttribute('placeholder', cfg.placeholder);
     input.title = cfg.hint;
-    wrap.append(unit, input);
-    line.append(label, wrap);
-    saleWrapper.after(line);
+    if (saleWrapper) {
+      // Gridbox 2: a small line under the sale price, in Gridbox's own field style, inside the same field
+      // (the three-per-row layout of Gridbox stays as it is)
+      const line = document.createElement('div');
+      line.className = 'mt-discount-line';
+      label.className = 'ba-field-editor-label';
+      const wrap = document.createElement('div');
+      wrap.className = 'field-editor-price-wrapper right-currency-position mt-discount-wrap';
+      const unit = document.createElement('span');
+      unit.className = 'field-editor-price-currency';
+      unit.textContent = '%';
+      wrap.append(unit, input);
+      line.append(label, wrap);
+      saleWrapper.after(line);
+    } else {
+      // Gridbox 3: a row of its own under the sale price, made as Gridbox makes its rows (no field key:
+      // nothing of Gridbox's reads or saves it)
+      const row = document.createElement('div');
+      row.className = 'ba-field-group mt-discount-group';
+      const field = document.createElement('div');
+      field.className = 'ba-field';
+      field.append(label, input);
+      row.append(field);
+      sale.closest('.ba-field-group').after(row);
+    }
     // Gridbox copies what is typed in the price fields to the versions: our field must not reach it
     ['input', 'keyup', 'keydown', 'change', 'focusin', 'focusout', 'paste'].forEach((type) => input.addEventListener(type, (e) => e.stopPropagation()));
     fitCurrency(pricing);
@@ -84,11 +97,13 @@
     const apply = () => {
       const raw = input.value.trim();
       const pct = raw === '' ? 0 : num(raw);
-      input.style.borderColor = Number.isNaN(pct) || pct < 0 || pct >= 100 ? '#dc2626' : '';
+      // red: the border in Gridbox 2, the text in Gridbox 3 (its fields have no border)
+      input.style.borderColor = input.style.color = Number.isNaN(pct) || pct < 0 || pct >= 100 ? '#dc2626' : '';
       if (Number.isNaN(pct) || pct < 0 || pct >= 100) return;
       const p = num(price.value);
       set(sale, pct === 0 || !(p > 0) ? '' : money(p * (1 - pct / 100)));
-      document.querySelectorAll('#ba-group-product-variations .variations-table-row').forEach((row) => {
+      // the rows of the versions: .variations-table-row in Gridbox 2, .ba-field-table-row in Gridbox 3
+      document.querySelectorAll('#ba-group-product-variations .variations-table-row, #ba-group-product-variations .variations-table-body .ba-field-table-row').forEach((row) => {
         const vp = row.querySelector('input[data-key="price"]');
         const vs = row.querySelector('input[data-key="sale_price"]');
         if (!vp || !vs) return;

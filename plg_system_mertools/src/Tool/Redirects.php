@@ -587,7 +587,8 @@ final class Redirects
     {
         $this->ensureTables();
         $db      = $this->db;
-        $referer = mb_substr(trim($referer), 0, 512);
+        // anyone can send a Referer: only a web address is kept (the panel shows it as a link)
+        $referer = preg_match('#^https?://#i', trim($referer)) ? mb_substr(trim($referer), 0, 512) : '';
         $db->setQuery('INSERT INTO ' . $db->quoteName(self::LOG) . ' (hash, path, hits, first_seen, last_seen, referer, result, result_url) VALUES ('
             . $db->quote(self::key($path)) . ',' . $db->quote($path) . ',1,' . $db->quote($now) . ',' . $db->quote($now) . ',' . $db->quote($referer) . ','
             . $db->quote($result) . ',' . $db->quote(mb_substr($resultUrl, 0, 1024)) . ') ON DUPLICATE KEY UPDATE hits = hits + 1, last_seen = VALUES(last_seen),'

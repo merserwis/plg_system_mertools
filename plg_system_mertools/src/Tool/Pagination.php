@@ -110,14 +110,17 @@ final class Pagination
             static fn (array $m): string => $m[1] . ($m[2] === '' ? '' : $add($m[2])) . $m[3], $html, 1);
     }
 
-    /** Whether the page has a list of Gridbox posts and every one of them came out empty */
+    /**
+     * Whether the page has a list of Gridbox posts and every one of them came out empty (Gridbox 3: the
+     * element .ba-item-category-list, its posts in .ba-content-list; neither class first in its attribute)
+     */
     public static function emptyList(string $html): bool
     {
-        if (!preg_match_all('#class="ba-item-blog-posts\b#', $html, $items, PREG_OFFSET_CAPTURE)) {
+        if (!preg_match_all('#class="(?:[^"]*\s)?ba-item-(?:blog-posts|category-list)(?=[\s"])#', $html, $items, PREG_OFFSET_CAPTURE)) {
             return false;
         }
         foreach ($items[0] as [, $offset]) {
-            if (!preg_match('#class="ba-blog-posts-wrapper\b[^"]*">(\s*)(</div>)?#', $html, $w, 0, $offset) || !isset($w[2])) {
+            if (!preg_match('#class="(?:ba-blog-posts-wrapper\b|(?:[^"]*\s)?ba-content-list(?=[\s"]))[^"]*">(\s*)(</div>)?#', $html, $w, 0, $offset) || !isset($w[2])) {
                 return false;
             }
         }

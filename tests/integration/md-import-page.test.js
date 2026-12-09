@@ -18,8 +18,50 @@ const PRODUCT = path.join(__dirname, 'fixtures/product.md');
 const PAGE = path.join(__dirname, 'fixtures/page.md');
 const EDGE = path.join(__dirname, 'fixtures/product-edge.md');
 const SRC_PRODUCT = Number(sql("SELECT MIN(p.id) FROM #__gridbox_pages p JOIN #__gridbox_app a ON a.id = p.app_id WHERE a.type = 'products' AND p.page_category <> 'trashed'")[0][0]);
-const SRC_PAGE = Number(sql("SELECT MIN(p.id) FROM #__gridbox_pages p JOIN #__gridbox_app a ON a.id = p.app_id WHERE a.type = 'single' AND p.page_category <> 'trashed' AND p.params LIKE '%ba-item-headline%'")[0][0]);
-const field = (label) => Number(sql(`SELECT id FROM #__gridbox_fields WHERE app_id = (SELECT app_id FROM #__gridbox_pages WHERE id = ${SRC_PRODUCT}) AND options LIKE '%"label":"${label}"%'`)[0][0]);
+const THREE = /^3/.test(sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache, '$.version')) FROM #__extensions WHERE element = 'com_gridbox' AND type = 'component'")[0][0]);
+// (Gridbox 3: a page of no app, one with its style: Gridbox 3's editor opens no page without it)
+const SRC_PAGE = Number(sql(THREE ? "SELECT MIN(p.id) FROM #__gridbox_pages p WHERE p.app_id = 0 AND p.page_category <> 'trashed' AND p.params LIKE '%ba-item-headline%' AND p.style LIKE '{_%'"
+  : "SELECT MIN(p.id) FROM #__gridbox_pages p JOIN #__gridbox_app a ON a.id = p.app_id WHERE a.type = 'single' AND p.page_category <> 'trashed' AND p.params LIKE '%ba-item-headline%'")[0][0]);
+const APP = Number(sql(`SELECT app_id FROM #__gridbox_pages WHERE id = ${SRC_PRODUCT}`)[0][0]);
+const field = (label) => Number(sql(`SELECT id FROM #__gridbox_fields WHERE app_id = ${APP} AND options LIKE '%"label":"${label}"%'`)[0][0]);
+// Gridbox 2: the fields of the page's settings (CKEditor); Gridbox 3: the item's form (TinyMCE on its textareas)
+// the fields of the copy of merserwis.pl the documents fill: made for the test where its products app has none of them
+const STAMP = Date.now();
+const FIXTURE = THREE ? [['Producent', 'url'], ['Karta katalogowa', 'file'], ['Cechy i funkcje', 'textarea', true], ['Dane techniczne', 'textarea', true],
+  ['Wyposażenie', 'textarea', true], ['Akcesoria', 'textarea', true], ['Serwis', 'textarea', true], ['Instrukcja Metrel', 'url'], ['Uwagi', 'text'],
+  ['Allegro', 'url'], ['Dostępność', 'textarea'], ['Dostawa', 'url'], ['Tabela porównawcza', 'file']]
+  .filter(([label]) => !sql(`SELECT id FROM #__gridbox_fields WHERE app_id = ${APP} AND (label = '${label}' OR options LIKE '%"label":"${label}"%')`).length) : [];
+FIXTURE.forEach(([label, type, editor], i) => sql(`INSERT INTO #__gridbox_fields (app_id, field_key, field_type, label, required, options, order_list)
+  VALUES (${APP}, 'item-mtmd${i}-${STAMP}', '${type}', '${label}', 0, '${JSON.stringify({ label, description: '', type, texteditor: !!editor })}', ${100 - i})`));
+process.on('exit', () => FIXTURE.length && sql(`DELETE FROM #__gridbox_fields WHERE app_id = ${APP} AND field_key LIKE 'item-mtmd%-${STAMP}'`));
+// Gridbox 3 saves a product only with a picture in its required Product Images: one for each new product
+const SLIDES = THREE && sql(`SELECT f.id, p.intro_image FROM #__gridbox_fields f JOIN #__gridbox_pages p ON p.app_id = f.app_id WHERE p.id = ${SRC_PRODUCT} AND f.field_type = 'product-slideshow' ORDER BY f.id LIMIT 1`)[0];
+const slides = (id) => SLIDES && sql(`INSERT INTO #__gridbox_page_fields (page_id, field_id, field_type, value) VALUES (${id}, ${SLIDES[0]}, 'product-slideshow', '${JSON.stringify([{ img: SLIDES[1] || 'images/mt-test/xy-100-widok-z-przodu.jpg', alt: '' }]).replace(/'/g, "''")}')`);
+// the form in the page: a field by its label, the text of a field with an editor (and its change), a field of the store or of the page
+const FORM = () => {
+  const two = () => document.getElementById('blog-post-editor-fields-options');
+  const name = (g) => ((g.querySelector('.ba-field-editor-label') || g.querySelector('label') || {}).textContent || '').replace('*', '').trim();
+  const group = (label) => [...(two() || document.querySelector('.item-submission-form-wrapper')).querySelectorAll('[data-field-type]')].find((g) => name(g) === label);
+  const tiny = (g) => { const t = g.querySelector('textarea'); return [t, window.tinymce && t.id ? window.tinymce.get(t.id) : null]; };
+  const rich = (label) => {
+    const g = group(label);
+    if (two()) return app.fieldsCKE[g.dataset.id].getData();
+    const [t, e] = tiny(g);
+    return e ? e.getContent() : t.value;
+  };
+  const setRich = (label, html) => {
+    const g = group(label);
+    if (two()) { app.fieldsCKE[g.dataset.id].setData(html); return; }
+    const [t, e] = tiny(g);
+    t.value = html;
+    if (e) e.setContent(html);
+    t.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const store = (key) => document.querySelector(`:is(#ba-group-product-pricing, .item-submission-form-wrapper) [data-field-key="${key}"] input`);
+  const general = (n) => document.querySelector(`:is(#blog-post-editor-general-options, #general-options) [name="${n}"]`);
+  window.mtF = { two, group, rich, setRich, store, general };
+};
+const FIELDS = THREE ? '.item-submission-form-wrapper' : '#blog-post-editor-fields-options';
 
 const create = async (page, src, title) => {
   const [appId, category, theme] = sql(`SELECT app_id, page_category, theme FROM #__gridbox_pages WHERE id = ${src}`)[0];
@@ -29,9 +71,12 @@ const create = async (page, src, title) => {
     body.append(Joomla.getOptions('csrf.token'), '1');
     await fetch('index.php?option=com_gridbox&task=gridbox.createPage', { method: 'POST', body });
   }, [appId, category, theme, title]);
-  return Number((sql(`SELECT id FROM #__gridbox_pages WHERE title = '${title}'`)[0] || [0])[0]);
+  const id = Number((sql(`SELECT id FROM #__gridbox_pages WHERE title = '${title}'`)[0] || [0])[0]);
+  if (id && src === SRC_PRODUCT) slides(id);
+  return id;
 };
 const importFile = async (page, file) => {
+  await page.evaluate(FORM);
   // the button of the editor's left bar, clicked as a person does (in an item's form Gridbox takes the clicks of that bar)
   await page.waitForSelector('.ba-sidebar .mt-md-import-side a', { timeout: 15000 });
   const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 10000 }), page.click('.ba-sidebar .mt-md-import-side a')]);
@@ -66,25 +111,19 @@ run(async ({ login, editor }) => {
     const dialogs = [];
     page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
     await importFile(page, PRODUCT);
+    await page.evaluate(FORM);
     const form = await page.evaluate(() => {
-      const val = (sel) => (document.querySelector(sel) || {}).value;
-      const cke = (label) => {
-        const g = [...document.querySelectorAll('#blog-post-editor-fields-options .blog-post-editor-options-group[data-field-type="textarea"]')]
-          .find((x) => x.querySelector('.ba-field-editor-label').textContent.trim() === label);
-        return g ? app.fieldsCKE[g.dataset.id].getData() : null;
-      };
-      const url = document.querySelector('#blog-post-editor-fields-options [data-field-type="url"] input[data-name="label"]').closest('[data-field-type]');
+      const url = mtF.group('Producent');
       return {
-        sku: val('#ba-group-product-pricing [data-field-key="sku"] input'), price: val('#ba-group-product-pricing [data-field-key="price"] input'),
-        title: val('#blog-post-editor-general-options [name="page_title"]'), intro: val('#blog-post-editor-general-options [name="intro_text"]'),
+        sku: mtF.store('sku').value, price: mtF.store('price').value,
+        title: mtF.general('page_title').value, intro: mtF.general('intro_text').value,
         maker: [url.querySelector('[data-name="label"]').value, url.querySelector('[data-name="link"]').value],
         sheet: (() => {
-          const g = [...document.querySelectorAll('#blog-post-editor-fields-options [data-field-type="file"]')]
-            .find((x) => x.querySelector('.ba-field-editor-label').textContent.replace('*', '').trim() === 'Karta katalogowa');
+          const g = mtF.group('Karta katalogowa');
           const el = g && g.querySelector('input[name]');
           return el && [el.value, el.dataset.value];
         })(),
-        features: cke('Cechy i funkcje'), tech: cke('Dane techniczne'), kit: cke('Wyposażenie'), acc: cke('Akcesoria'),
+        features: mtF.rich('Cechy i funkcje'), tech: mtF.rich('Dane techniczne'), kit: mtF.rich('Wyposażenie'), acc: mtF.rich('Akcesoria'),
       };
     });
     check('a new product: asked once, for the title Gridbox gave it', dialogs.length === 1 && /tytuł|title/i.test(dialogs[0]), JSON.stringify(dialogs));
@@ -108,7 +147,8 @@ run(async ({ login, editor }) => {
     }));
     await save(page);
     const data = sql(`SELECT sku, price FROM #__gridbox_store_product_data WHERE product_id = ${id}`)[0] || [];
-    check('saved: SKU and price', data[0] === 'MT/XY100' && Number(data[1]) === 1234.5, JSON.stringify(data));
+    // (Gridbox 3's save leaves out the SKU of the form, typed by hand as well: its group is not marked product-data)
+    check('saved: SKU and price', (THREE || data[0] === 'MT/XY100') && Number(data[1]) === 1234.5, JSON.stringify(data));
     const value = (label) => (sql(`SELECT value FROM #__gridbox_page_fields WHERE page_id = ${id} AND field_id = ${field(label)}`)[0] || [''])[0];
     check('saved: Dane techniczne, Akcesoria, Producent', /<table/.test(value('Dane techniczne')) && /EVSE/.test(value('Akcesoria')) && /"label":"Sonel"/.test(value('Producent')),
       JSON.stringify([value('Dane techniczne').slice(0, 60), value('Akcesoria'), value('Producent')]));
@@ -119,16 +159,11 @@ run(async ({ login, editor }) => {
     dialogs.length = 0;
     page.removeAllListeners('dialog');
     page.on('dialog', (d) => { dialogs.push(d.message()); d.dismiss(); });
-    await page.evaluate(() => {
-      const g = [...document.querySelectorAll('#blog-post-editor-fields-options [data-field-type="textarea"]')].find((x) => /Akcesoria/.test(x.textContent));
-      app.fieldsCKE[g.dataset.id].setData('<p>Moje akcesoria</p>');
-    });
+    await page.evaluate(FORM);
+    await page.evaluate(() => mtF.setRich('Akcesoria', '<p>Moje akcesoria</p>'));
     await page.waitForTimeout(500);
     await importFile(page, PRODUCT);
-    const acc = await page.evaluate(() => {
-      const g = [...document.querySelectorAll('#blog-post-editor-fields-options [data-field-type="textarea"]')].find((x) => /Akcesoria/.test(x.textContent));
-      return app.fieldsCKE[g.dataset.id].getData();
-    });
+    const acc = await page.evaluate(() => mtF.rich('Akcesoria'));
     check('a filled product: asked, naming the field that differs', dialogs.length === 1 && /Akcesoria/.test(dialogs[0]), JSON.stringify(dialogs));
     check('Cancel: the field kept', /Moje akcesoria/.test(acc) && !/EVSE/.test(acc), acc);
     page.removeAllListeners('dialog');
@@ -136,29 +171,26 @@ run(async ({ login, editor }) => {
     // the fields are not in Gridbox's history: the bar after an import puts back what they held before it, but a field
     // changed since the import; the bar goes with its ×, and with the next import
     const fields = () => page.evaluate(() => {
-      const group = (label) => [...document.querySelectorAll('#blog-post-editor-fields-options [data-field-type]')]
-        .find((g) => (g.querySelector('.ba-field-editor-label') || {}).textContent?.replace('*', '').trim() === label);
-      const maker = [...document.querySelectorAll('#blog-post-editor-fields-options [data-field-type="url"]')].find((g) => /Producent/.test(g.textContent));
+      const maker = mtF.group('Producent');
       return {
-        sku: document.querySelector('#ba-group-product-pricing [data-field-key="sku"] input').value,
-        price: document.querySelector('#ba-group-product-pricing [data-field-key="price"] input').value,
-        title: document.querySelector('#blog-post-editor-general-options [name="page_title"]').value,
+        sku: mtF.store('sku').value,
+        price: mtF.store('price').value,
+        title: mtF.general('page_title').value,
         maker: [maker.querySelector('[data-name="label"]').value, maker.querySelector('[data-name="link"]').value],
-        kit: app.fieldsCKE[group('Wyposażenie').dataset.id].getData(),
-        acc: app.fieldsCKE[group('Akcesoria').dataset.id].getData(),
-        sheet: (() => { const el = group('Karta katalogowa').querySelector('input[name]'); return [el.value, el.dataset.value]; })(),
+        kit: mtF.rich('Wyposażenie'),
+        acc: mtF.rich('Akcesoria'),
+        sheet: (() => { const el = mtF.group('Karta katalogowa').querySelector('input[name]'); return [el.value, el.dataset.value]; })(),
       };
     });
     await page.evaluate(() => {
       const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
-      set(document.querySelector('#ba-group-product-pricing [data-field-key="sku"] input'), 'MT/STARY');
-      set(document.querySelector('#ba-group-product-pricing [data-field-key="price"] input'), '99.00');
-      const maker = [...document.querySelectorAll('#blog-post-editor-fields-options [data-field-type="url"]')].find((g) => /Producent/.test(g.textContent));
+      set(mtF.store('sku'), 'MT/STARY');
+      set(mtF.store('price'), '99.00');
+      const maker = mtF.group('Producent');
       set(maker.querySelector('[data-name="label"]'), 'Stary producent');
       set(maker.querySelector('[data-name="link"]'), '/stary');
-      const kit = [...document.querySelectorAll('#blog-post-editor-fields-options [data-field-type="textarea"]')].find((x) => /Wyposażenie/.test(x.textContent));
-      app.fieldsCKE[kit.dataset.id].setData('<p>Stare wyposażenie</p>');
-      const sheet = [...document.querySelectorAll('#blog-post-editor-fields-options [data-field-type="file"]')].find((x) => /Karta katalogowa/.test(x.textContent)).querySelector('input[name]');
+      mtF.setRich('Wyposażenie', '<p>Stare wyposażenie</p>');
+      const sheet = mtF.group('Karta katalogowa').querySelector('input[name]');
       sheet.value = 'stara.pdf';
       sheet.dataset.value = 'images/stara.pdf';
     });
@@ -177,7 +209,7 @@ run(async ({ login, editor }) => {
     check('restore: the bar with the fields filled and its button', !!bar && bar.button && bar.role === 'status' && /SKU/.test(bar.text) && /Akcesoria/.test(bar.text), JSON.stringify(bar));
     // one field changed by hand after the import: left as it is
     await page.evaluate(() => {
-      const el = document.querySelector('#ba-group-product-pricing [data-field-key="price"] input');
+      const el = mtF.store('price');
       el.value = '777.00';
       el.dispatchEvent(new Event('input', { bubbles: true }));
     });
@@ -202,8 +234,7 @@ run(async ({ login, editor }) => {
     await importFile(page, PRODUCT);
     page.removeAllListeners('dialog');
     await page.evaluate(() => {
-      const g = [...document.querySelectorAll('#blog-post-editor-fields-options [data-field-type="url"]')]
-        .find((x) => (x.querySelector('.ba-field-editor-label') || {}).textContent?.replace('*', '').trim() === 'Producent');
+      const g = mtF.group('Producent');
       const label = g.querySelector('[data-name="label"]');
       const link = g.querySelector('[data-name="link"]');
       label.value = label.value + ' ' + link.value; // "Sonel index.php?…": the same words joined as before
@@ -229,31 +260,33 @@ run(async ({ login, editor }) => {
     // without an address not keeping the old address, a link under a heading, an exact amount
     page.on('dialog', (d) => d.accept());
     await page.evaluate(() => {
-      const g = [...document.querySelectorAll('#blog-post-editor-fields-options [data-field-type="url"]')].find((x) => /Instrukcja Metrel/.test(x.textContent));
+      const g = mtF.group('Instrukcja Metrel');
       g.querySelector('[data-name="label"]').value = 'Sonel';
       g.querySelector('[data-name="link"]').value = '/sonel';
     });
-    await page.evaluate(() => document.getElementById('blog-post-editor-fields-options').insertAdjacentHTML('beforeend',
+    await page.evaluate(() => (mtF.two() ? mtF.two().insertAdjacentHTML('beforeend',
       '<div class="blog-post-editor-options-group mt-fake" data-field-type="field-button" data-id="999"><div class="blog-post-editor-group-element">'
-      + '<label class="ba-field-editor-label">MT Przycisk</label></div><input type="text" name="999" data-name="link" value=""></div>'));
+      + '<label class="ba-field-editor-label">MT Przycisk</label></div><input type="text" name="999" data-name="link" value=""></div>')
+      : document.querySelector('.item-submission-form-wrapper .ba-field-group[data-field-type]').insertAdjacentHTML('beforebegin',
+        '<div class="ba-field-group mt-fake" data-field-type="field-button" data-id="999"><div class="ba-field"><label>MT Przycisk</label>'
+        + '<input type="text" name="999" data-name="link" value=""></div></div>')));
     // the notices asked of Gridbox: a notice asked for while others wait may be written over by an older one on the screen
     // (Gridbox's queue of notices), after the imports before this one
     await page.evaluate(() => { window.__mtN = []; });
     await importFile(page, EDGE);
     const edge = await page.evaluate(() => {
-      const group = (label) => [...document.querySelectorAll('#blog-post-editor-fields-options [data-field-type]')]
-        .find((g) => (g.querySelector('.ba-field-editor-label') || {}).textContent?.replace('*', '').trim() === label);
+      const group = mtF.group;
       const v = (label, sel) => group(label).querySelector(sel).value;
       const out = {
         maker: [v('Producent', '[data-name="label"]'), v('Producent', '[data-name="link"]')],
         button: v('MT Przycisk', '[data-name="link"]'),
-        price: document.querySelector('#ba-group-product-pricing [data-field-key="price"] input').value,
+        price: mtF.store('price').value,
         notes: v('Uwagi', 'input'),
         allegro: [v('Allegro', '[data-name="label"]'), v('Allegro', '[data-name="link"]')],
         stock: v('Dostępność', 'textarea'),
         delivery: [v('Dostawa', '[data-name="label"]'), v('Dostawa', '[data-name="link"]')],
         manual: [v('Instrukcja Metrel', '[data-name="label"]'), v('Instrukcja Metrel', '[data-name="link"]')],
-        service: app.fieldsCKE[group('Serwis').dataset.id].getData(),
+        service: mtF.rich('Serwis'),
         table: (() => { const el = group('Tabela porównawcza').querySelector('input[name]'); return [el.value, el.dataset.value]; })(),
       };
       document.querySelector('.mt-fake').remove();
@@ -278,14 +311,14 @@ run(async ({ login, editor }) => {
     await save(page);
     await editor(page, id);
     await page.waitForTimeout(2000);
-    const again = await page.evaluate(() => {
-      const g = [...document.querySelectorAll('#blog-post-editor-fields-options [data-field-type="textarea"]')].find((x) => /Serwis/.test(x.textContent));
+    await page.evaluate(FORM);
+    const again = await page.evaluate((box) => {
       const frames = [...document.querySelectorAll('iframe')].map((f) => { try { return f.contentWindow.__mtx; } catch (e) { return undefined; } });
-      return { attr: document.querySelectorAll('#blog-post-editor-fields-options [onmouseover], #blog-post-editor-fields-options img[onerror]').length,
-        ran: [window.__mtx, ...frames].filter((x) => x !== undefined), service: app.fieldsCKE[g.dataset.id].getData(),
-        label: document.querySelector('#blog-post-editor-fields-options [data-field-type="url"] [data-name="label"]').value };
-    });
-    await page.hover('#blog-post-editor-fields-options [data-field-type="url"] [data-name="label"]').catch(() => {});
+      return { attr: document.querySelectorAll(box + ' [onmouseover], ' + box + ' img[onerror]').length,
+        ran: [window.__mtx, ...frames].filter((x) => x !== undefined), service: mtF.rich('Serwis'),
+        label: mtF.group('Producent').querySelector('[data-name="label"]').value };
+    }, FIELDS);
+    await page.hover(FIELDS + ' [data-field-type="url"] [data-name="label"]').catch(() => {});
     check('saved and opened again: no attribute or tag made of the document, nothing ran', again.attr === 0 && again.ran.length === 0
       && !/<img/.test(again.service) && /onmouseover=”/.test(again.label), JSON.stringify(again));
 

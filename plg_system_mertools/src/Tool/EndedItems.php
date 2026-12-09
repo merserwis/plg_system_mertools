@@ -25,11 +25,12 @@ final class EndedItems
      */
     public static function hide(string $html, array $words): string
     {
-        if ($words === [] || !str_contains($html, 'ba-blog-post-title')) {
+        if ($words === [] || (!str_contains($html, 'ba-blog-post-title') && !str_contains($html, 'ba-content-title'))) {
             return $html;
         }
-        // <div class="ba-blog-post " data-id="1"> (grid) and <li class="item  active" data-id="1"> (slider)
-        $start = '#<(div|li)\b(?=[^>]*\bdata-id=)[^>]*\bclass="(?:ba-blog-post|item)(?=[\s"])[^"]*"[^>]*>#i';
+        // <div class="ba-blog-post " data-id="1"> (grid) and <li class="item  active" data-id="1"> (slider); Gridbox 3:
+        // <div class="ba-content-wrapper …" data-id="1"> in both
+        $start = '#<(div|li)\b(?=[^>]*\bdata-id=)[^>]*\bclass="(?:ba-blog-post|item|ba-content-wrapper)(?=[\s"])[^"]*"[^>]*>#i';
         $out   = '';
         $at    = 0;
         while (preg_match($start, $html, $m, PREG_OFFSET_CAPTURE, $at)) {
@@ -59,9 +60,9 @@ final class EndedItems
     /** The title of a card as text; null when the element is not a card of a list */
     public static function title(string $card): ?string
     {
-        // one title: a wrapper of several cards is not a card
-        if (preg_match_all('#class="ba-blog-post-title[\s"]#', $card) !== 1
-            || !preg_match('#class="ba-blog-post-title[\s"][^>]*>(.*?)</h[1-6]>#is', $card, $m)) {
+        // one title: a wrapper of several cards is not a card (Gridbox 3: ba-content-title)
+        if (preg_match_all('#class="ba-(?:blog-post|content)-title[\s"]#', $card) !== 1
+            || !preg_match('#class="ba-(?:blog-post|content)-title[\s"][^>]*>(.*?)</h[1-6]>#is', $card, $m)) {
             return null;
         }
 

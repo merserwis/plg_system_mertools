@@ -58,7 +58,9 @@ run(async ({ login }) => {
     check('on, 1270 px, a section of 900 px: covered, centred', covers(desk.sec, desk.frame) && centred(desk.sec, desk.frame), JSON.stringify(desk));
     check('on: the video covers its section (object-fit:cover)', covers(on.sec2, on.video) && on.fit === 'cover', JSON.stringify(on));
     const wide = await measure(1920, 725);
-    check('on, 1920 px: the frame as wide as the window (as Gridbox had it)', covers(wide.sec, wide.frame) && Math.abs(wide.frame[2] - 1920) <= 2,
+    // as wide as the section, which is the window less Gridbox 3's gutter of the scrollbar (scrollbar-gutter: stable)
+    check('on, 1920 px: the frame as wide as the window (as Gridbox had it)', covers(wide.sec, wide.frame) && Math.abs(wide.frame[2] - wide.sec[2]) <= 2
+      && wide.sec[2] >= 1920 - 20,
       JSON.stringify(wide));
     setCover('0');
     const off = await measure(1270, 900);

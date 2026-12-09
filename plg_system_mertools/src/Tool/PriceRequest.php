@@ -37,8 +37,13 @@ final class PriceRequest
     /** at most this many products of one page are looked up */
     private const MAX_IDS = 500;
 
-    /** the opening tag of a product in a list or slider (the whole class name: not ba-store-app-product-…) */
-    private const TILE_TAG = '/<(?:li|div)\b[^>]*\sclass="(?:[^"]*\s)?ba-store-app-product(?=[\s"])[^>]*>/';
+    /**
+     * the opening tag of a product in a list or slider (the whole class name: not ba-store-app-product-…);
+     * Gridbox 3: div.ba-content-wrapper.content-ecommerce-item
+     */
+    public const TILE = '<(?:li|div)\b[^>]*\sclass="(?:[^"]*\s)?(?:ba-store-app-product|content-ecommerce-item)(?=[\s"])[^>]*>';
+
+    private const TILE_TAG = '/' . self::TILE . '/';
 
     public static function enabled(Registry $params): bool
     {
@@ -68,7 +73,7 @@ final class PriceRequest
     public static function css(Registry $params): string
     {
         $size  = (int) $params->get('price_request_size', 18);
-        $value = '.mt-price-request .ba-blog-post-add-to-cart-price-value,.mt-price-request .ba-add-to-cart-price-value';
+        $value = '.mt-price-request .ba-blog-post-add-to-cart-price-value,.mt-price-request .ba-add-to-cart-price-value,.mt-price-request .ba-content-price';
         $css   = $value . '{white-space:nowrap}.omnibus_info.mt-price-zero{display:none!important}';
         if ($size > 0) {
             // on the box too: its line keeps the height of Gridbox's (larger) price font otherwise
@@ -85,7 +90,7 @@ final class PriceRequest
 
     /**
      * The ids of the products in the lists and sliders of a finished page (Gridbox marks each with
-     * the class ba-store-app-product and data-id).
+     * the class ba-store-app-product, in Gridbox 3 content-ecommerce-item, and data-id).
      *
      * @return int[]
      */

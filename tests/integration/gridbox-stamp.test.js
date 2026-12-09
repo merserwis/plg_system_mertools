@@ -28,8 +28,11 @@ const mtime = () => Number(execFileSync('docker', ['exec', C, 'stat', '-c', '%Y'
 const VERSION = sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache, '$.version')) FROM #__extensions WHERE element = 'com_gridbox' AND type = 'component'")[0][0];
 const TIME = mtime();
 const stampOf = (t) => VERSION + '.' + t.toString(36);
-// a published product with extra options
-const PRODUCT = Number(sql(`SELECT d.product_id FROM #__gridbox_store_product_data d JOIN #__gridbox_pages p ON p.id = d.product_id
+const THREE = /^3/.test(VERSION);
+// a published product with extra options (Gridbox 3 has no app.productOptions, the editor's save is another
+// module: a published page whose items it has — the copy's products and posts without them do not open in it)
+const PRODUCT = Number(sql(THREE ? "SELECT id FROM #__gridbox_pages WHERE published = 1 AND style NOT IN ('', '{}') AND page_category <> 'trashed' ORDER BY id LIMIT 1"
+  : `SELECT d.product_id FROM #__gridbox_store_product_data d JOIN #__gridbox_pages p ON p.id = d.product_id
   WHERE p.published = 1 AND d.extra_options NOT IN ('', '{}', '[]') ORDER BY d.product_id LIMIT 1`)[0][0]);
 
 /** the addresses of Gridbox's files in a page that end with its version (bare or stamped), and its gridboxVersion */
@@ -48,8 +51,9 @@ const guestPage = async () => {
   const r = await fetch(URL_ + '/');
   return { html: await r.text(), cache: r.headers.get('x-mertools-cache') || 'MISS' };
 };
-// the corrected package of Gridbox 2.20.5 (Balbooa, 06.11.2026), installed again over the same version
-const GRIDBOX_ZIP = process.env.MT_GRIDBOX_ZIP || path.join(os.homedir(), '.panel_uploads/pkg_Gridbox_2.20.5.0.zip');
+// the corrected package of Gridbox 2.20.5 (Balbooa, 06.11.2026), installed again over the same version (on
+// Gridbox 3 only the package given: 2.20.5 would go over it)
+const GRIDBOX_ZIP = process.env.MT_GRIDBOX_ZIP || (THREE ? '' : path.join(os.homedir(), '.panel_uploads/pkg_Gridbox_2.20.5.0.zip'));
 let reinstalled = 0;
 
 run(async ({ login, editor }) => {
@@ -82,9 +86,9 @@ run(async ({ login, editor }) => {
     check('editor: gridboxVersion with the stamp', gv.top === stampOf(TIME), String(gv.top));
     check('…and in the frame of the page', gv.frame === stampOf(TIME), String(gv.frame));
     // the path the old files of 2.20.5 broke on: the extra options known to the editor (not passed over)
-    const options = await page.waitForFunction(() => Object.keys((window.app && window.app.productOptions) || {}).length > 0, null, { timeout: 60000 })
+    const options = THREE || await page.waitForFunction(() => Object.keys((window.app && window.app.productOptions) || {}).length > 0, null, { timeout: 60000 })
       .then(() => true, () => false);
-    check('…the editor knows the product options', options);
+    if (!THREE) check('…the editor knows the product options', options);
     const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /task=editor\.(saveGridbox|gridboxSave)\b/.test(r.url()), { timeout: 60000 }).catch(() => null);
     await page.click('.gridbox-save');
     const r = await sent;
@@ -97,12 +101,12 @@ run(async ({ login, editor }) => {
     check('…no stamped address answered with an error', failed.length === 0, failed.slice(0, 3).join(' '));
 
     // the administrator's Gridbox pages
-    await page.goto(ADMIN + 'index.php?option=com_gridbox&view=pages', { waitUntil: 'load', timeout: 90000 });
+    await page.goto(ADMIN + 'index.php?option=com_gridbox&view=' + (THREE ? 'app' : 'pages'), { waitUntil: 'load', timeout: 90000 });
     const admin = versions(await page.content());
     check('administrator: no Gridbox file with the bare version', admin.bare.length === 0, admin.bare.slice(0, 3).join(' '));
 
     // the package installed again with Joomla's installer, the page cache on and holding the page
-    if (fs.existsSync(GRIDBOX_ZIP)) {
+    if (GRIDBOX_ZIP && fs.existsSync(GRIDBOX_ZIP)) {
       setParams({ speed_cache: '1' });
       await guestPage();
       const kept = await guestPage();

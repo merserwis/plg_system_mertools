@@ -29,6 +29,20 @@ $check('nothing usable: defaults', StoreCurrency::from('not json'), StoreCurrenc
 $check('empty list, no currency: defaults', StoreCurrency::from('{"currencies":{"list":[]}}'), StoreCurrency::DEFAULT);
 $check('only the known keys', array_keys(StoreCurrency::from($prod)), ['symbol', 'position', 'thousand', 'separator', 'decimals']);
 
+// Gridbox 3: the currencies of its table (the published ones, in order) and the automatic rates of currency_settings
+$g3rows = [['id' => 1, 'published' => 1, 'title' => 'Currency', 'symbol' => 'zł', 'code' => 'PLN', 'position' => 'right-currency-position', 'thousand' => ' ',
+    'separator' => ',', 'decimals' => 2, 'default' => 0, 'rate' => '1', 'language' => '*', 'order_list' => 0],
+    ['id' => 2, 'published' => 1, 'title' => 'Euro', 'symbol' => '€', 'code' => 'EUR', 'position' => '', 'thousand' => '.', 'separator' => ',', 'decimals' => 2,
+    'default' => 1, 'rate' => '0.23', 'language' => '*', 'order_list' => 1]];
+$old    = json_decode($prod, true);
+$g3     = StoreCurrency::overlay($old, $g3rows, ['auto' => true]);
+$check('G3: the table over the old list', StoreCurrency::from($g3)['symbol'], '€');
+$check('G3: its code', StoreCurrency::code($g3), 'EUR');
+$check('G3: the automatic rates of currency_settings', $g3['currencies']['auto'], true);
+$check('G3: the rest of the settings kept', $g3['general'], []);
+$check('G3 before its first copy: the settings\' own list', StoreCurrency::overlay($old, [], null), $old);
+$check('G3: a row of the table as the format', StoreCurrency::from(StoreCurrency::overlay([], [$g3rows[0]], null))['position'], 'right-currency-position');
+
 // the ISO code for the product data (1.7.0: no PLN when the store says nothing)
 $code = fn (string $json): string => StoreCurrency::code(json_decode($json, true) ?: []);
 $check('code: the one store currency', $code($prod), 'PLN');

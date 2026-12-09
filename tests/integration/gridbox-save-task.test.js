@@ -12,8 +12,10 @@
 'use strict';
 const { check, sql, run, install } = require('./lib');
 
-// a published page of the blog
-const ID = Number(sql("SELECT p.id FROM #__gridbox_pages p JOIN #__gridbox_app a ON a.id = p.app_id WHERE a.type = 'blog' AND p.published = 1 ORDER BY p.id DESC LIMIT 1")[0][0]);
+// a published page of the blog (the Gridbox 3 copy's posts have no items, they do not open in its editor: a page that has them)
+const THREE = /^3/.test(sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache, '$.version')) FROM #__extensions WHERE element = 'com_gridbox' AND type = 'component'")[0][0]);
+const ID = Number(sql(THREE ? "SELECT id FROM #__gridbox_pages WHERE published = 1 AND style NOT IN ('', '{}') AND page_category <> 'trashed' ORDER BY id DESC LIMIT 1"
+  : "SELECT p.id FROM #__gridbox_pages p JOIN #__gridbox_app a ON a.id = p.app_id WHERE a.type = 'blog' AND p.published = 1 ORDER BY p.id DESC LIMIT 1")[0][0]);
 
 run(async ({ login, editor, uid }) => {
   const page = await login('light');
@@ -27,7 +29,8 @@ run(async ({ login, editor, uid }) => {
   const newer = major > 2 || (major === 2 && (minor > 20 || (minor === 20 && (patch || 0) >= 5)));
   // a title saved with the editor's own button: what the editor asked, and what it answered
   const saveTitle = async (text) => {
-    await page.evaluate((t) => { document.querySelector('#settings-dialog .page-title').value = t; }, text);
+    // typed, as a user does: Gridbox 3 lets its save button work only after a change it has seen
+    await page.evaluate((t) => { const f = document.querySelector('#settings-dialog .page-title'); f.value = t; f.dispatchEvent(new Event('input', { bubbles: true })); }, text);
     const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /task=editor\.(saveGridbox|gridboxSave|gridboxAjaxSave)\b/.test(r.url()), { timeout: 60000 });
     await page.click('.gridbox-save > span, .gridbox-save');
     const r = await sent;

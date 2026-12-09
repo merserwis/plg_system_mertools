@@ -14,7 +14,7 @@
  */
 'use strict';
 const { execFileSync } = require('child_process');
-const { C, ADMIN, URL_, check, run, install } = require('./lib');
+const { C, ADMIN, URL_, check, sql, run, install } = require('./lib');
 
 const SRC = '/var/www/html/plugins/system/mertools/src';
 const COMPRESS = SRC + '/Feature/Compress.php';
@@ -77,7 +77,13 @@ run(async ({ login }) => {
     check('the error in the log of MerTools', /Files of two versions of MerTools/.test(log) && /Compress::boxes\(\)/.test(log), log.slice(-400));
   });
 
-  // 2. a mix in onBeforeCompileHead: the page made without it is not kept for the next visitors
+  // 2. a mix in onBeforeCompileHead: the page made without it is not kept for the next visitors (MerTools' page cache on
+  // for it where the copy has it off, its settings put back afterwards)
+  const PLUGIN = "element = 'mertools' AND folder = 'system' AND type = 'plugin'";
+  const params = sql(`SELECT params FROM #__extensions WHERE ${PLUGIN}`)[0][0];
+  const cacheOff = sql(`SELECT JSON_UNQUOTE(JSON_EXTRACT(params, '$.speed_cache')) FROM #__extensions WHERE ${PLUGIN}`)[0][0] !== '1';
+  if (cacheOff) sql(`UPDATE #__extensions SET params = JSON_SET(params, '$.speed_cache', '1') WHERE ${PLUGIN}`);
+  try {
   await changed(page, LAYOUT, 's/public static function css\\(\\)/public static function cssNotYet()/', async () => {
     emptyPageCache();
     const first = await guest('/');
@@ -89,6 +95,12 @@ run(async ({ login }) => {
   const kept1 = await guest('/');
   const kept2 = await guest('/');
   check('the right Layout.php back: the page is kept again', kept2.cache === 'HIT', kept1.cache + ' → ' + kept2.cache);
+  } finally {
+    if (cacheOff) {
+      sql(`UPDATE #__extensions SET params = FROM_BASE64('${Buffer.from(params, 'utf8').toString('base64')}') WHERE ${PLUGIN}`);
+      emptyPageCache();
+    }
+  }
 
   // 3. any other error still breaks the page
   await changed(page, COMPRESS, 's/(public function uploadWatch\\(\\): void\\n    \\{)/$1 strlen([]);/', async () => {

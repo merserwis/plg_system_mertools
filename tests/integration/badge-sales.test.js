@@ -26,29 +26,30 @@ const params = sql(`SELECT params FROM #__extensions WHERE ${PLUGIN}`)[0][0];
 const setParams = (pairs) => sql(`UPDATE #__extensions SET params = JSON_SET(params, ${Object.entries(pairs).map(([k, v]) => `'$.${k}', '${v}'`).join(', ')}) WHERE ${PLUGIN}`);
 const SALE_BADGE = Number((sql("SELECT id FROM #__gridbox_store_badges WHERE type = 'sale' ORDER BY id LIMIT 1")[0] || [0])[0]);
 
-// a product in stock, without variations and without a sale price, in the category with the fewest
+// a product in stock, without variations (Gridbox 3 prices a tile by the default of its variations even
+// without their map) and without a sale price, in the category with the fewest
 // products (so its tile is on the first page of the category)
 const found = sql(`SELECT p.id, p.app_id, p.page_category, d.price FROM #__gridbox_pages p JOIN #__gridbox_app a ON a.id = p.app_id AND a.type = 'products'
   JOIN #__gridbox_store_product_data d ON d.product_id = p.id
-  WHERE p.published = 1 AND p.page_category > 0 AND d.sale_price = '' AND d.stock = '' AND d.price REGEXP '^[0-9]+(\\\\.[0-9]+)?$' AND d.price + 0 >= 10
+  WHERE p.published = 1 AND p.page_category > 0 AND d.sale_price = '' AND d.stock = '' AND d.price REGEXP '^[0-9]+(\\\\.[0-9]+)?$' AND d.price + 0 >= 10 AND d.variations IN ('', '[]', '{}')
     AND NOT EXISTS (SELECT 1 FROM #__gridbox_store_product_variations_map v WHERE v.product_id = p.id)
   ORDER BY (SELECT COUNT(*) FROM #__gridbox_pages q WHERE q.page_category = p.page_category AND q.published = 1), p.id LIMIT 1`)[0];
 const [PRODUCT, APP, CATEGORY] = found.map(Number);
 const PRICE = Number(found[3]);
 // a product with versions of one option, none with a sale price, whose default version is priced otherwise than the product
 const VERSIONED = (() => {
-  const rows = sql(`SELECT p.id, p.page_category, d.price, d.variations FROM #__gridbox_pages p JOIN #__gridbox_app a ON a.id = p.app_id AND a.type = 'products'
+  const rows = sql(`SELECT p.id, p.page_category, d.price, d.variations, p.app_id FROM #__gridbox_pages p JOIN #__gridbox_app a ON a.id = p.app_id AND a.type = 'products'
     JOIN #__gridbox_store_product_data d ON d.product_id = p.id
-    WHERE p.published = 1 AND p.page_category > 0 AND d.sale_price = '' AND d.stock = '' AND d.variations NOT IN ('', '[]', '{}')
+    WHERE p.published = 1 AND p.page_category > 0 AND d.sale_price = '' AND (d.stock = '' OR d.stock + 0 > 0) AND d.variations NOT IN ('', '[]', '{}')
       AND (SELECT COUNT(DISTINCT v.field_id) FROM #__gridbox_store_product_variations_map v WHERE v.product_id = p.id) = 1
     ORDER BY (SELECT COUNT(*) FROM #__gridbox_pages q WHERE q.page_category = p.page_category AND q.published = 1), p.id`);
-  for (const [id, category, price, json] of rows) {
+  for (const [id, category, price, json, app] of rows) {
     const versions = JSON.parse(json || '{}');
     const keys = Object.keys(versions);
     const def = keys.find((k) => versions[k].default);
     const other = keys.find((k) => k !== def && Number(versions[k].price) !== Number(versions[def] ? versions[def].price : 0));
     if (def && other && keys.every((k) => versions[k].sale_price === '' && Number(versions[k].price) > 0) && Number(versions[def].price) !== Number(price)) {
-      return { id: Number(id), category: Number(category), price: Number(price), versions, def, other };
+      return { id: Number(id), category: Number(category), price: Number(price), versions, def, other, app: Number(app) };
     }
   }
   return null;
@@ -57,6 +58,18 @@ const BADGED = [PRODUCT, ...(VERSIONED ? [VERSIONED.id] : [])];
 const hadBadge = Object.fromEntries(BADGED.map((id) => [id, sql(`SELECT COUNT(*) FROM #__gridbox_store_badges_map WHERE product_id = ${id} AND badge_id = ${SALE_BADGE}`)[0][0] > 0]));
 // the store's own sales running on the copy: off for the test, back on at the end
 const OWN_SALES = sql('SELECT id FROM #__gridbox_store_sales WHERE published = 1').map((r) => Number(r[0]));
+// Gridbox 3 drops a product slideshow without pictures (the copy keeps none in its fields): MerTools has
+// no picture to put the badges on, so the test gives the product one, removed at the end
+const THREE = /^3/.test(sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache, '$.version')) FROM #__extensions WHERE element = 'com_gridbox' AND type = 'component'")[0][0]);
+const slidesRows = [];
+const addSlides = (id) => {
+  const field = THREE && !sql(`SELECT 1 FROM #__gridbox_page_fields WHERE page_id = ${id} AND field_type IN ('product-slideshow', 'product-gallery') AND value NOT IN ('', '[]')`).length
+    && sql(`SELECT f.id, p.intro_image FROM #__gridbox_fields f JOIN #__gridbox_pages p ON p.app_id = f.app_id WHERE p.id = ${id} AND f.field_type = 'product-slideshow' ORDER BY f.id LIMIT 1`)[0];
+  if (field) {
+    sql(`INSERT INTO #__gridbox_page_fields (page_id, field_id, field_type, value) VALUES (${id}, ${field[0]}, 'product-slideshow', '${JSON.stringify([{ img: field[1], alt: '' }]).replace(/'/g, "''")}')`);
+    slidesRows.push(Number(sql(`SELECT MAX(id) FROM #__gridbox_page_fields WHERE page_id = ${id} AND field_id = ${field[0]}`)[0][0]));
+  }
+};
 const CUSTOMER = 'mtcu' + crypto.randomBytes(3).toString('hex');
 const CUSTOMER_PASS = crypto.randomBytes(12).toString('hex');
 let saleId = 0;
@@ -64,19 +77,20 @@ let customer = false;
 
 const html = async (url) => (await fetch(url, { headers: { 'Cache-Control': 'no-cache' } })).text();
 /** the texts of the badges in the tile of a product on its category (a page given: read in it, with its session) */
-const tileBadges = async (product = PRODUCT, category = CATEGORY, browserPage = null) => {
-  const url = URL_ + `/index.php?option=com_gridbox&view=blog&app=${APP}&id=${category}`;
+const tileBadges = async (product = PRODUCT, category = CATEGORY, browserPage = null, app = APP) => {
+  const url = URL_ + `/index.php?option=com_gridbox&view=blog&app=${app}&id=${category}`;
   const page = browserPage ? await (await browserPage.goto(url)).text() : await html(url);
-  const start = page.search(new RegExp(`<(?:li|div)\\b[^>]*\\sclass="(?:[^"]*\\s)?ba-store-app-product(?=[\\s"])[^>]*\\sdata-id="${product}"`));
+  // Gridbox 2: ba-store-app-product with span.ba-blog-post-badge; Gridbox 3: content-ecommerce-item with div.ba-content-badge
+  const start = page.search(new RegExp(`<(?:li|div)\\b[^>]*\\sclass="(?:[^"]*\\s)?(?:ba-store-app-product|content-ecommerce-item)(?=[\\s"])[^>]*\\sdata-id="${product}"`));
   if (start < 0) {
     return null;
   }
   const rest = page.slice(start + 10);
-  const next = rest.search(/<(?:li|div)\b[^>]*\sclass="(?:[^"]*\s)?ba-store-app-product(?=[\s"])/);
+  const next = rest.search(/<(?:li|div)\b[^>]*\sclass="(?:[^"]*\s)?(?:ba-store-app-product|content-ecommerce-item)(?=[\s"])/);
   const tile = next < 0 ? rest : rest.slice(0, next);
-  const wrapper = /<div class="ba-blog-post-badge-wrapper">([\s\S]*?)<\/div>/.exec(tile);
-  return { badges: wrapper ? [...wrapper[1].matchAll(/<span class="ba-blog-post-badge"[^>]*>\s*([^<]*?)\s*<\/span>/g)].map((m) => m[1]) : [],
-    lowered: tile.includes('ba-blog-post-add-to-cart-sale-price-wrapper') };
+  const wrapper = /<div class="(?:ba-blog-post|ba-content)-badge-wrapper">((?:\s*<(span|div)\b[^>]*>[^<]*<\/\2>)*)\s*<\/div>/.exec(tile);
+  return { badges: wrapper ? [...wrapper[1].matchAll(/<(span|div) class="ba-(?:blog-post|content)-badge\s*"[^>]*>\s*([^<]*?)\s*<\/\1>/g)].map((m) => m[2]) : [],
+    lowered: tile.includes('ba-blog-post-add-to-cart-sale-price-wrapper') || tile.includes('ba-content-price-sale') };
 };
 /** the texts of MerTools' badges on the picture of the product page */
 const pageBadges = async () => {
@@ -117,6 +131,7 @@ run(async ({ login }) => {
   if (OWN_SALES.length) {
     sql(`UPDATE #__gridbox_store_sales SET published = 0 WHERE id IN (${OWN_SALES.join(',')})`);
   }
+  BADGED.forEach(addSlides);
   addSale('%', '20', 'product', 1, PRODUCT);
 
   const off = await tileBadges();
@@ -168,20 +183,30 @@ run(async ({ login }) => {
   const { id: VID, category: VCAT, versions, def, other } = VERSIONED;
   const OFF = Math.round(Math.min(...Object.values(versions).map((v) => Number(v.price))) * 0.3);
   addSale('', String(OFF), '*', 1, 0);
-  const vtile = await tileBadges(VID, VCAT);
+  const vtile = await tileBadges(VID, VCAT, null, VERSIONED.app);
   const wantDef = pct(Number(versions[def].price), OFF);
   const wantOther = pct(Number(versions[other].price), OFF);
   check(`versions: a discount of ${OFF} gives the versions ${wantDef} and ${wantOther}`, OFF > 0 && wantDef !== wantOther && wantDef !== '- 0%' && wantOther !== '- 0%');
-  check(`…the tile at the price of the default version (${wantDef}; Gridbox: ${VERSIONED.price > 0 ? pct(VERSIONED.price, OFF) : "- 0%"} from the product's price)`, !!vtile && has(vtile.badges, wantDef), JSON.stringify(vtile) + ` product ${VID} category ${VCAT}`);
+  if (!vtile) {
+    // the copy's Gridbox 3 category page lists another app's products in place of its own
+    check(`…the tile of the default version: product ${VID} not listed on its category ${VCAT} (none on this copy)`, false);
+  } else {
+    check(`…the tile at the price of the default version (${wantDef}; Gridbox: ${VERSIONED.price > 0 ? pct(VERSIONED.price, OFF) : "- 0%"} from the product's price)`, has(vtile.badges, wantDef), JSON.stringify(vtile) + ` product ${VID} category ${VCAT}`);
+  }
   const guest = await (await login('light')).context().browser().newPage();
   await guest.goto(URL_ + '/index.php?option=com_gridbox&view=page&id=' + VID, { waitUntil: 'load' });
   await guest.waitForTimeout(800);
   const badgeText = () => guest.evaluate(() => [...document.querySelectorAll('[data-mt-badges] [data-mt-sale]')].map((s) => s.textContent));
   const before = await badgeText();
   check('…the product page: the default version\'s first', before.length > 0 && before.every((t) => t === wantDef), JSON.stringify(before));
-  const pick = guest.locator(`.ba-add-to-cart-variations li[data-value="${other}"]`).first();
-  await pick.evaluate((li) => li.closest('.ba-custom-select').querySelector('input[type="text"]').click());
-  await pick.click();
+  if (await guest.$('.ba-add-to-cart-variations select')) {
+    // Gridbox 3: a select of its own
+    await guest.selectOption('.ba-add-to-cart-variations select', other);
+  } else {
+    const pick = guest.locator(`.ba-add-to-cart-variations li[data-value="${other}"]`).first();
+    await pick.evaluate((li) => li.closest('.ba-custom-select').querySelector('input[type="text"]').click());
+    await pick.click();
+  }
   await guest.waitForFunction((t) => [...document.querySelectorAll('[data-mt-badges] [data-mt-sale]')].some((s) => s.textContent === t), wantOther, { timeout: 10000 }).catch(() => {});
   const after = await badgeText();
   check(`…another version chosen in Gridbox's options: its percentage (${wantOther})`, after.length > 0 && after.every((t) => t === wantOther), JSON.stringify(after));
@@ -193,6 +218,9 @@ process.on('exit', () => {
     sql(`UPDATE #__extensions SET params = CONVERT(UNHEX('${Buffer.from(params, 'utf8').toString('hex')}') USING utf8mb4) WHERE ${PLUGIN}`);
     sql(`UPDATE #__gridbox_store_product_data SET sale_price = '' WHERE product_id = ${PRODUCT}`);
     dropSale();
+    if (slidesRows.length) {
+      sql(`DELETE FROM #__gridbox_page_fields WHERE id IN (${slidesRows.join(',')})`);
+    }
     if (OWN_SALES.length) {
       sql(`UPDATE #__gridbox_store_sales SET published = 1 WHERE id IN (${OWN_SALES.join(',')})`);
     }

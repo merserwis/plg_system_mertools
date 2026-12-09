@@ -7,20 +7,63 @@
  * The currency of the Gridbox store (symbol, its position, separators, decimals), as Gridbox's own
  * StoreHelper takes it: the default currency of store.currencies.list. Only stores set up before
  * Gridbox had several currencies still have the single store.currency (merserwis.pl has the list only).
+ * Gridbox 3 keeps the list in a table of its own (#__gridbox_store_currencies, copied from the settings
+ * once) and its automatic rates in service currency_settings: load() gives the settings with them.
  */
 
 namespace Merserwis\Plugin\System\MerTools\Tool;
 
 \defined('_JEXEC') or die;
 
+use Joomla\Database\DatabaseInterface;
+
 final class StoreCurrency
 {
     public const DEFAULT = ['symbol' => '', 'position' => '', 'thousand' => ' ', 'separator' => ',', 'decimals' => 2];
 
-    /** From the store settings Gridbox keeps (the JSON of #__gridbox_api, service "store"). */
-    public static function from(string $json): array
+    /**
+     * The settings of Gridbox's store (#__gridbox_api, service "store") as an array; on Gridbox 3 with its
+     * currencies (the published ones, in their order) and the automatic rates of its own place.
+     */
+    public static function load(DatabaseInterface $db): array
     {
-        $store    = json_decode($json);
+        // once a request: the store's settings change only when Gridbox saves them
+        static $loaded = null;
+
+        return $loaded ??= self::read($db);
+    }
+
+    private static function read(DatabaseInterface $db): array
+    {
+        $store = json_decode((string) $db->setQuery('SELECT ' . $db->quoteName('key') . ' FROM ' . $db->quoteName('#__gridbox_api')
+            . ' WHERE service = ' . $db->quote('store'))->loadResult(), true);
+        try {
+            $rows     = $db->setQuery('SELECT * FROM ' . $db->quoteName('#__gridbox_store_currencies') . ' WHERE published = 1 ORDER BY order_list, id')->loadAssocList();
+            $settings = json_decode((string) $db->setQuery('SELECT ' . $db->quoteName('key') . ' FROM ' . $db->quoteName('#__gridbox_api')
+                . ' WHERE service = ' . $db->quote('currency_settings'))->loadResult(), true);
+        } catch (\Throwable $e) {
+            // Gridbox 2: no such table
+            $rows = $settings = null;
+        }
+
+        return self::overlay(\is_array($store) ? $store : [], (array) $rows, \is_array($settings) ? $settings : null);
+    }
+
+    /** The store's settings with Gridbox 3's currencies, when it has them (before its first copy: the settings' own). */
+    public static function overlay(array $store, array $rows, ?array $settings): array
+    {
+        if ($rows) {
+            $store['currencies']['list'] = array_values($rows);
+            $store['currencies']['auto'] = !empty($settings['auto']);
+        }
+
+        return $store;
+    }
+
+    /** From the store settings Gridbox keeps (the JSON of #__gridbox_api, service "store", or load()). */
+    public static function from(string|array $json): array
+    {
+        $store    = json_decode(\is_array($json) ? (string) json_encode($json) : $json);
         $currency = null;
         $list     = \is_object($store) && \is_object($store->currencies ?? null) && \is_array($store->currencies->list ?? null) ? $store->currencies->list : [];
         foreach ($list as $item) {

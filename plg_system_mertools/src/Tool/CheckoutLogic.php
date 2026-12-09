@@ -29,6 +29,9 @@ final class CheckoutLogic
 
     public const ACTIONS = ['show', 'hide'];
 
+    /** a field of the form: Gridbox 2's .ba-checkout-form-fields, 3's .ba-checkout-form-field */
+    private const FIELD = ':is(.ba-checkout-form-fields,.ba-checkout-form-field)';
+
     public static function enabled($params): bool
     {
         return (bool) (int) $params->get('shop_checkout_logic', 1);
@@ -110,7 +113,7 @@ final class CheckoutLogic
             foreach ($rules as $rule) {
                 foreach ($rule['then'] as $a) {
                     if ($a['action'] === 'show') {
-                        $hidden['#' . $id . ':not(.mt-logic) .ba-checkout-form-fields[data-name="' . $a['field'] . '"]'] = true;
+                        $hidden['#' . $id . ':not(.mt-logic) ' . self::FIELD . '[data-name="' . $a['field'] . '"]'] = true;
                     }
                 }
             }
@@ -119,7 +122,7 @@ final class CheckoutLogic
             return $html;
         }
         $attr = $nonce === '' ? '' : ' nonce="' . htmlspecialchars($nonce, ENT_QUOTES) . '"';
-        $css  = '.ba-item-checkout-form .ba-checkout-form-fields.mt-logic-hidden'
+        $css  = '.ba-item-checkout-form ' . self::FIELD . '.mt-logic-hidden'
             . ($hidden ? ',' . implode(',', array_keys($hidden)) : '') . '{display:none!important}';
         $head = stripos($html, '</head>');
         if ($head !== false) {

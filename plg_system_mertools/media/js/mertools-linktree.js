@@ -7,8 +7,12 @@
 (() => {
   'use strict';
   const node = document.getElementById('mertools-linktree-config');
-  const box = document.querySelector('#link-select-modal .availible-folders');
+  // Gridbox 2: .availible-folders, its list scrolls, an open folder .visible-branch, names in a span;
+  // Gridbox 3: .ba-folder-tree, the window's body scrolls, .visible-subfolders, names in .ba-folders-item-title
+  const box = document.querySelector('#link-select-modal .availible-folders, #link-select-modal .ba-folder-tree');
   if (!node || !box) return;
+  const g3 = box.classList.contains('ba-folder-tree');
+  const OPEN = g3 ? 'visible-subfolders' : 'visible-branch';
   let cfg;
   try { cfg = JSON.parse(node.textContent); } catch (e) { return; }
   const KEY = 'mertools-link-tree:' + (cfg.user || 0);
@@ -25,7 +29,7 @@
     try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* storage full or off: not kept */ }
   };
   const name = (li) => {
-    const span = li.querySelector(':scope > span');
+    const span = li.querySelector(':scope > span, :scope > .ba-folders-item-title');
     return span ? span.textContent.trim() : '';
   };
   /** a folder by the names from the top of the tree down to it */
@@ -37,29 +41,30 @@
     return names.join('\n');
   };
   const list = () => box.querySelector(':scope > ul');
+  const scroller = () => (g3 ? box.closest('.modal-body') : list());
   let state = read();
   let restoring = false;
 
   const save = () => {
-    const open = [...box.querySelectorAll('li.visible-branch')].map(path).slice(0, MAX);
-    const ul = list();
-    state = { open, top: ul ? ul.scrollTop : state.top };
+    const open = [...box.querySelectorAll('li.' + OPEN)].map(path).slice(0, MAX);
+    const el = scroller();
+    state = { open, top: el ? el.scrollTop : state.top };
     write(state);
   };
 
   const restore = () => {
-    const ul = list();
-    if (!ul) return;
+    const el = list() && scroller();
+    if (!el) return;
     restoring = true;
     const open = new Set(state.open);
     if (open.size) {
       box.querySelectorAll('li').forEach((li) => {
-        if (li.querySelector(':scope > ul') && open.has(path(li))) li.classList.add('visible-branch');
+        if (li.querySelector(':scope > ul') && open.has(path(li))) li.classList.add(OPEN);
       });
     }
     // the window is shown right after the tree is put in: the place of the list once it has its height
     const top = state.top;
-    const scroll = () => { if (top) ul.scrollTop = top; };
+    const scroll = () => { if (top) el.scrollTop = top; };
     scroll();
     requestAnimationFrame(() => {
       scroll();
@@ -78,7 +83,7 @@
     if (e.target.closest && e.target.closest('i.zmdi-chevron-right')) setTimeout(save, 0);
   });
   let timer = 0;
-  box.addEventListener('scroll', () => {
+  (box.closest('.modal-body') || box).addEventListener('scroll', () => {
     if (restoring) return;
     clearTimeout(timer);
     timer = setTimeout(save, 200);

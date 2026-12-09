@@ -17,7 +17,9 @@ run(async ({ login }) => {
   if (process.argv.includes('--install')) {
     await install(page);
   }
-  await page.goto(ADMIN + 'index.php?option=com_gridbox&view=apps&id=' + BLOG_APP);
+  // the items of an app: Gridbox 2 view=apps, Gridbox 3 view=app
+  const three = /^3/.test(sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache, '$.version')) FROM #__extensions WHERE element = 'com_gridbox' AND type = 'component'")[0][0]);
+  await page.goto(ADMIN + 'index.php?option=com_gridbox&view=' + (three ? 'app' : 'apps') + '&id=' + BLOG_APP);
   const answers = [];
   page.on('response', (r) => { if (r.url().includes('task=calendar.render')) answers.push(r.status()); });
   // the settings of the first page, as Gridbox's context menu opens them

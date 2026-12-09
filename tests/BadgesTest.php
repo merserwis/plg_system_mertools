@@ -6,6 +6,7 @@
  */
 define('_JEXEC', 1);
 require __DIR__ . '/../plg_system_mertools/src/Tool/Badges.php';
+require __DIR__ . '/../plg_system_mertools/src/Tool/PriceRequest.php';
 spl_autoload_register(function ($c) { if ($c === 'Joomla\\Registry\\Registry') { eval('namespace Joomla\\Registry; class Registry { public function __construct(private array $d = []) {} public function get($k, $def = null) { return $this->d[$k] ?? $def; } }'); } });
 
 use Joomla\Registry\Registry;
@@ -83,6 +84,16 @@ $pagebadges = '<div class="ba-blog-post-badge-wrapper mt-badges-page" data-mt-ba
 $check('tiles: the badges of the product page after the last tile left as they are', Badges::tileSales($tile(7, '') . $pagebadges, [7 => ['- 0%', '- 20%']]), $tile(7, '') . $pagebadges);
 $check('tiles: a tile without the id left as it is', Badges::tileSales(str_replace(' data-id="7"', '', $tile(7, $sale('- 0%'))), [7 => ['- 0%', '- 20%']]), str_replace(' data-id="7"', '', $tile(7, $sale('- 0%'))));
 
+// Gridbox 3's tiles (HasContentWrapperTrait): div.ba-content-wrapper.content-ecommerce-item, div badges (class "ba-content-badge " with an empty class)
+$tile3 = fn (int $id, string $badges) => '<div class="ba-content-wrapper ba-border ba-shadow ba-border-reset ba-shadow-reset content-ecommerce-item" data-id="' . $id . '">'
+    . "\n" . '            <div class="ba-content-image-wrapper"><a href="/p"><div class="ba-overlay"></div><img class="ba-content-image" src="/a.jpg" alt=""></a>    <div class="ba-content-badge-wrapper">' . "\n        " . $badges
+    . "\n    </div>" . '    <button type="button" class="ba-content-wishlist"></button></div><div class="ba-content-caption "><div class="ba-content-price-wrapper"><div class="ba-content-price">X</div></div></div></div>';
+$sale3 = fn (string $t, string $c = '#f64231', string $cls = '') => '            <div class="ba-content-badge ' . $cls . '" style="--badge-color: ' . $c . ';">' . $t . '</div>';
+$list3 = '<div class="ba-content-list">' . $tile3(7, $sale3('- 0%') . $sale3('Bestseller', '#ffc700')) . $tile3(8, $sale3('- 0%')) . '</div>';
+$check('tiles G3: Gridbox\'s text of the product given changed, the others as they are', Badges::tileSales($list3, [7 => ['- 0%', '- 20%']]),
+    '<div class="ba-content-list">' . $tile3(7, $sale3('- 20%') . $sale3('Bestseller', '#ffc700')) . $tile3(8, $sale3('- 0%')) . '</div>');
+$check('tiles G3: out of stock left as it is', Badges::tileSales($tile3(7, $sale3('- 0%', '', 'out-of-stock-badge')), [7 => ['- 0%', '- 20%']]), $tile3(7, $sale3('- 0%', '', 'out-of-stock-badge')));
+
 // ---------------------------------------------------------------- into the pictures of the page
 $w = '<div data-mt-badges>B</div>';
 $page = '<div class="ba-item-product-slideshow ba-item" id="item-1"><div class="slideshow-wrapper dots-position-outside"><ul class="ba-slideshow ba-fade-in">'
@@ -99,11 +110,23 @@ $check('two slideshows: both', substr_count(Badges::inject($page . $page, $w), $
 $check('a page that has them already: as it is', Badges::inject($page . $w, $w), $page . $w);
 $empty = '<div class="ba-item-product-slideshow ba-item" id="item-3"><div class="empty-list"></div></div><div class="ba-item-slideshow ba-item" id="item-4"><div class="slideshow-content"></div></div>';
 $check('an empty product slideshow: nothing taken from the next element', Badges::inject($empty, $w), $empty);
+// Gridbox 3 (ProductSlideshow, FieldSimpleGallery): the track is rewritten on a change of version, the wrapper stays
+$page3 = '<div class="ba-item-product-slideshow ba-item" id="item-15948920180">' . "\n\t" . '<div class="ba-slideshow-thumbs-left ba-slideshow-wrapper ba-border ba-shadow ba-border-reset ba-shadow-reset">'
+    . "\n     " . '<div class="ba-slideshow-track ba-slideshow-fade ba-carousel-modal"><div class="ba-slideshow-item"><img src="/a.jpg" alt loading="lazy"></div></div></div></div>';
+$check('slideshow G3: first in .ba-slideshow-wrapper, outside the track', Badges::inject($page3, $w),
+    str_replace('ba-shadow-reset">', 'ba-shadow-reset">' . $w, $page3));
+$check('slideshow G3: also with ba-slideshow-wrapper last in its class', Badges::inject(str_replace(' ba-border ba-shadow ba-border-reset ba-shadow-reset">', '">', $page3), $w),
+    str_replace(' ba-border ba-shadow ba-border-reset ba-shadow-reset">', '">' . $w, $page3));
+$gallery3 = '<div class="ba-item-product-gallery ba-item" id="item-2"><div class="ba-gallery-grid"><div class="ba-gallery-thumb ba-border ba-shadow ba-border-reset ba-shadow-reset" tabindex="0"><img src="a.jpg" alt=""></div>'
+    . '<div class="ba-gallery-thumb ba-border" tabindex="0"><img src="b.jpg" alt=""></div></div></div>';
+$check('gallery G3: on its first .ba-gallery-thumb only', Badges::inject($gallery3, $w),
+    str_replace('ba-shadow-reset" tabindex="0">', 'ba-shadow-reset mt-badge-host" tabindex="0">' . $w, $gallery3));
 $check('no product pictures: as it is', Badges::inject('<div class="ba-item-text">x</div>', $w), '<div class="ba-item-text">x</div>');
 
 // ---------------------------------------------------------------- the stylesheet
 $css = Badges::css(Badges::options(new Registry(['badge_style' => 'tag', 'badge_corner' => 'br', 'badge_size' => 'l', 'badge_offset' => '12', 'badge_layout' => 'row'])));
-$check('site: the lists\' wrappers, above Gridbox\'s own rules', str_contains($css, 'body .ba-blog-post-badge-wrapper{position:absolute'), true);
+$check('site: the lists\' wrappers (also Gridbox 3\'s), above Gridbox\'s own rules', str_contains($css, 'body :is(.ba-blog-post-badge-wrapper,.ba-content-badge-wrapper){position:absolute'), true);
+$check('site: the badges of both Gridbox 2 and 3 styled', str_contains($css, 'body :is(.ba-blog-post-badge-wrapper,.ba-content-badge-wrapper) :is(.ba-blog-post-badge,.ba-content-badge)::before'), true);
 $check('site: the product page\'s above the picture of the slide', str_contains($css, 'body .mt-badges-page{display:flex;z-index:5}'), true);
 $check('site: only the style chosen', [str_contains($css, 'clip-path'), str_contains($css, 'backdrop-filter'), str_contains($css, '999px')], [true, false, false]);
 $check('site: bottom right, the arrow of the tag turned', str_contains($css, 'bottom:var(--mt-off,20px);top:auto;right:var(--mt-off,20px);left:auto;--mt-align:flex-end;--mt-flip:-1'), true);
@@ -113,7 +136,7 @@ $check('site: Gridbox\'s colours, out of stock as Gridbox, text by the colour wh
 $css = Badges::css(Badges::options(new Registry(['badge_lists' => '0', 'badge_corner' => 'tr'])));
 $check('lists off: only the product page\'s badges', [str_contains($css, 'body .mt-badges-page{position:absolute'), str_contains($css, 'body .ba-blog-post-badge-wrapper{')], [true, false]);
 $check('top right without lists: no room made for a heart', str_contains($css, 'wishlist'), false);
-$check('top right in the lists: below the heart', str_contains(Badges::css(Badges::options(new Registry(['badge_corner' => 'tr']))), ':has(~ .ba-blog-post-wishlist-wrapper)'), true);
+$check('top right in the lists: below the heart', str_contains(Badges::css(Badges::options(new Registry(['badge_corner' => 'tr']))), ':has(~ :is(.ba-blog-post-wishlist-wrapper,.ba-content-wishlist))'), true);
 $check('one colour: the colour chosen', str_contains(Badges::css(Badges::options(new Registry(['badge_colors' => 'one', 'badge_color' => '#123456']))), '--mt-one:#123456'), true);
 $preview = Badges::previewCss();
 $check('preview: every value of every part under its class', array_map(fn ($c) => str_contains($preview, '.' . $c . ' .ba-blog-post-badge-wrapper'),

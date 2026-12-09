@@ -838,7 +838,7 @@ final class ImageOptimizer
      * (2, 4), half a turn (3), a quarter turn clockwise (6) or anticlockwise (8), or a quarter turn and
      * mirrored (5, 7). Null when GD could not do it.
      */
-    private static function upright(\GdImage $img, int $orientation): ?\GdImage
+    public static function upright(\GdImage $img, int $orientation): ?\GdImage
     {
         // imagerotate() turns anticlockwise
         $angle = [3 => 180, 5 => 270, 6 => 270, 7 => 90, 8 => 90][$orientation] ?? 0;

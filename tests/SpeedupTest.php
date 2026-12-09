@@ -85,6 +85,11 @@ $check('plain: logo in header gets proportions, not lazy, no priority', str_cont
 $check('plain: other site untouched', str_contains($po, '<img src="https://cdn.example.com/x.jpg">'), true);
 $check('plain: idempotent', Speedup::images($po, $site, $dimsOf, $copies, true, true), $po);
 $check('plain off: plain images untouched', Speedup::images($page, $site, $dimsOf, $copies, false, true), $page);
+// Gridbox 3 (setLazyLoad): loading="lazy" on every picture; those at the top load at once, the rest stay lazy
+$g3 = '<body><header class="header"><div class="ba-section" id="h"><img src="https://www.merserwis.pl/images/logo.svg" alt="" loading="lazy"></div></header>'
+    . '<div class="ba-section" id="s1"><img src="/images/photo-a.jpg" alt="" loading="lazy"></div><div class="ba-section" id="s2"><img src="/images/photo-b.jpg" alt="" loading="lazy"></div></body>';
+$g3o = Speedup::images($g3, $site, $dimsOf, null, true);
+$check('G3: logo and first section eager, below stays lazy', [substr_count($g3o, 'loading="eager"'), (bool) preg_match('#<img[^>]*photo-b\.jpg[^>]*loading="lazy"|<img[^>]*loading="lazy"[^>]*photo-b\.jpg#', $g3o), substr_count($g3o, 'loading=')], [2, true, 3]);
 $noGif = Speedup::images($page, $site, $dimsOf, $copies, true, false);
 $check('gif off: no frame, no script', !str_contains($noGif, 'data-mt-anim') && !str_contains($noGif, 'img[data-mt-anim]'), true);
 $check('existing fetchpriority on the page: none added', substr_count(Speedup::images(str_replace('<head>', '<head><link rel="preload" as="image" href="/p.jpg" fetchpriority="high">', $page), $site, $dimsOf, $copies, true, true), 'fetchpriority="high"'), 1);
@@ -98,6 +103,7 @@ $check('no sections: nothing counts as first section', Speedup::firstSectionEnd(
 $check('one section: all of it', Speedup::firstSectionEnd('<header></header><div class="ba-section">x</div>', 17), 48);
 $check('sizes: picture of a blog/store list = a grid cell, at most 400 px', Speedup::sizes('<div class="ba-grid-column-wrapper ba-col-12"><div class="ba-blog-post-image"><a href="/p">', 90, 960), '(max-width: 400px) 100vw, 400px');
 $check('sizes: small list picture keeps its width', Speedup::sizes('<div class="ba-blog-post-image"><a href="/p">', 46, 300), '(max-width: 300px) 100vw, 300px');
+$check('sizes G3: picture of a content list (img.ba-content-image) at most 400 px', Speedup::sizes('<div class="ba-content-image-wrapper"><a href="/p"><div class="ba-overlay"></div><img class="ba-content-image ba-border" src="/a.jpg" alt="A">', 81, 960), '(max-width: 400px) 100vw, 400px');
 $check('sizes: unknown width = no copies', Speedup::sizes('<div>', 5, 0), null);
 $check('sizes: after a list picture, own width again', Speedup::sizes('<div class="ba-col-12"><div class="ba-blog-post-image"><a href="/p"><img></a></div></div><div class="x">', 104, 602), '(max-width: 602px) 100vw, 602px');
 $check('srcset escaped', str_contains(Speedup::images('<header></header><div class="ba-section"></div><div class="ba-section"><img src="/images/photo-q.jpg"></div>', $site, $dimsOf,
@@ -159,11 +165,15 @@ $check('bg: quoted url', str_contains(Speedup::backgrounds('<head></head><div st
 // ---------------------------------------------------------------- 0.0.30: popups after the first interaction
 $pg = '<body><div class="ba-lightbox-backdrop" data-id="item-1"></div><script src="/templates/gridbox/js/gridbox.js?2.20.4.0" nonce="x"></script><script src="/other.js"></script></body>';
 $po2 = Speedup::delayPopups($pg);
-$check('popups: wrapper right after gridbox.js', str_contains($po2, 'gridbox.js?2.20.4.0" nonce="x"></script><script>(function(w){var o=w.initLightbox;'), true);
+$check('popups: wrapper right after gridbox.js', str_contains($po2, 'gridbox.js?2.20.4.0" nonce="x"></script><script>(function(w){function hook(){var o=w.initLightbox;'), true);
 $check('popups: only time-delay, not cookies', str_contains($po2, 'it.type!=="cookies"&&it.trigger&&it.trigger.type==="time-delay"'), true);
 $check('popups: idempotent', Speedup::delayPopups($po2), $po2);
 $check('popups: page without popups unchanged', Speedup::delayPopups('<script src="/templates/gridbox/js/gridbox.js"></script>'), '<script src="/templates/gridbox/js/gridbox.js"></script>');
 $check('popups: without gridbox.js unchanged', Speedup::delayPopups('<div class="ba-lightbox-backdrop"></div>'), '<div class="ba-lightbox-backdrop"></div>');
+// Gridbox 3: the backdrop is ba-modal-backdrop, gridbox.js is deferred (the wrapper waits for DOMContentLoaded when initLightbox is not there yet)
+$po3 = Speedup::delayPopups('<body><div class="ba-modal-backdrop" data-id="item-1"><div class="ba-lightbox"></div></div><script defer src="/media/templates/site/gridbox/js/gridbox.js?883f9e"></script></body>');
+$check('popups G3: wrapper after the deferred gridbox.js', str_contains($po3, 'gridbox.js?883f9e"></script><script>(function(w){function hook(){var o=w.initLightbox;'), true);
+$check('popups G3: hooked on DOMContentLoaded when Gridbox has not run yet', str_contains($po3, 'w.initLightbox?hook():w.document.addEventListener("DOMContentLoaded",hook)'), true);
 
 // ---------------------------------------------------------------- 0.0.31: post sliders in rows
 $sl = '<html><head></head><body><div class="ba-item-recent-posts-slider ba-item mt-rows-2 mt-rows-phone-1" id="item-1"></div><script src="/templates/gridbox/js/gridbox.js?2.20.4.0"></script></body></html>';
@@ -217,9 +227,12 @@ $check('show at once: compressed HTML (one line)', $has(Speedup::showAtOnce(str_
 // ---------------------------------------------------------------- video background
 $g = '<script src="/templates/gridbox/js/gridbox.js?2.20.4.0"></script><script src="/x.js"></script>';
 $v = Speedup::delayVideoBackground($g, 3);
-$check('video delay right after gridbox.js', str_starts_with($v, '<script src="/templates/gridbox/js/gridbox.js?2.20.4.0"></script><script>(function(w,d){var a=w.app;'), true);
+$check('video delay right after gridbox.js', str_starts_with($v, '<script src="/templates/gridbox/js/gridbox.js?2.20.4.0"></script><script>(function(w,d){function hook(){var a=w.app;'), true);
 $check('video delay: 3000 ms', $has($v, 'setTimeout(run,3000)'), true);
 $check('video delay: before the next script', $has($v, '})(window,document);</script><script src="/x.js"></script>'), true);
+$g3v = Speedup::delayVideoBackground('<script defer src="/media/templates/site/gridbox/js/gridbox.js?883f9e"></script>', 3);
+$check('video delay G3: after the deferred gridbox.js, hooked on DOMContentLoaded', $has($g3v, 'gridbox.js?883f9e"></script><script>(function(w,d){function hook(){var a=w.app;')
+    && $has($g3v, 'w.app?hook():d.addEventListener("DOMContentLoaded",hook)})(window,document);</script>'), true);
 $check('no gridbox.js: nothing', Speedup::delayVideoBackground('<p>x</p>', 3), '<p>x</p>');
 $check('video as on computers: no phone code', $has($v, 'matchMedia'), false);
 $n = Speedup::delayVideoBackground($g, 3, 'none', 768, '', '#1a1a1a');
@@ -233,9 +246,9 @@ $check('bad colour dropped', $has(Speedup::delayVideoBackground($g, 3, 'none', 7
 $check('unknown phone mode = video', Speedup::delayVideoBackground($g, 3, 'x'), $v);
 $check('width clamped', $has(Speedup::delayVideoBackground($g, 3, 'none', 5), 'max-width:320px'), true);
 $gz = '<script src="/templates/gridbox/js/min/0d3b2c1a9f8e7d6c5b4a39281706f5e4.min.js?2.20.5"></script><script src="/x.js"></script>';
-$check('video delay: also right after Gridbox\'s compressed scripts (compress_js)', str_starts_with(Speedup::delayVideoBackground($gz, 3), '<script src="/templates/gridbox/js/min/0d3b2c1a9f8e7d6c5b4a39281706f5e4.min.js?2.20.5"></script><script>(function(w,d){var a=w.app;'), true);
+$check('video delay: also right after Gridbox\'s compressed scripts (compress_js)', str_starts_with(Speedup::delayVideoBackground($gz, 3), '<script src="/templates/gridbox/js/min/0d3b2c1a9f8e7d6c5b4a39281706f5e4.min.js?2.20.5"></script><script>(function(w,d){function hook(){var a=w.app;'), true);
 $check('video delay: another file of js/min is not Gridbox\'s', Speedup::delayVideoBackground('<script src="/templates/gridbox/js/min/index.js"></script>', 3), '<script src="/templates/gridbox/js/min/index.js"></script>');
-$check('popups: also after the compressed scripts', str_contains(Speedup::delayPopups('<div class="ba-lightbox-backdrop"></div>' . $gz), '.min.js?2.20.5"></script><script>(function(w){var o=w.initLightbox;'), true);
+$check('popups: also after the compressed scripts', str_contains(Speedup::delayPopups('<div class="ba-lightbox-backdrop"></div>' . $gz), '.min.js?2.20.5"></script><script>(function(w){function hook(){var o=w.initLightbox;'), true);
 
 // ---------------------------------------------------------------- marketing scripts
 $s = '<head><script type="application/json" class="joomla-script-options new">{"googletagmanager.com":1}</script>'
@@ -273,8 +286,8 @@ $dn = Speedup::delayScripts('<script nonce="N1">fbq()</script></body>', ['fbq(']
 $check('nonce: delay loader carries it and passes the property on', $has($dn, '<script nonce="N1">(function(w,d){var go=0;') && $has($dn, 'if(o.nonce)s.nonce=o.nonce;')
     && $has($dn, 'a.name!=="nonce"'), true);
 $check('nonce: the delayed script keeps its own', $has($dn, '<script type="text/mertools-delay" nonce="N1">fbq()</script>'), true);
-$check('nonce: popups wrapper', $has(Speedup::delayPopups($pg, 'N1'), '<script nonce="N1">(function(w){var o=w.initLightbox;'), true);
-$check('nonce: video delay', $has(Speedup::delayVideoBackground($g, 3, 'video', 768, '', '#000', 'N1'), '<script nonce="N1">(function(w,d){var a=w.app;'), true);
+$check('nonce: popups wrapper', $has(Speedup::delayPopups($pg, 'N1'), '<script nonce="N1">(function(w){function hook(){var o=w.initLightbox;'), true);
+$check('nonce: video delay', $has(Speedup::delayVideoBackground($g, 3, 'video', 768, '', '#000', 'N1'), '<script nonce="N1">(function(w,d){function hook(){var a=w.app;'), true);
 $check('nonce: background style', $has(Speedup::backgrounds($bg, $site, $bgCopies, $vars, 'N1'), '<style nonce="N1" id="mertools-bg">'), true);
 $check('nonce: icon styles left blocking (an onload would not run)', Speedup::iconStyles($page, 'N1'), $page);
 

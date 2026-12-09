@@ -92,10 +92,6 @@ class PlgSystemMertoolsInstallerScript extends InstallerScript
     }
 
     /**
-     * A fresh install enables the plugin so its tools work at once; an update leaves the
-     * administrator's choice (enabled or not) as it is.
-     */
-    /**
      * Since 0.0.4 the plugin ships English and Polish only: the files of the languages added by
      * 0.0.3 are removed (Joomla keeps them on an update).
      */

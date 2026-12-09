@@ -21,7 +21,10 @@ run(async ({ login }) => {
 
     // ------------------------------------------------------------ the list of products and its columns
     const [appId] = sql("SELECT id FROM #__gridbox_app WHERE type = 'products' ORDER BY id LIMIT 1")[0].map(Number);
-    const listUrl = ADMIN + 'index.php?option=com_gridbox&view=apps&id=' + appId;
+    // Gridbox 3: the items of an app view=app&id=N, the pages view=app (Gridbox 2: view=apps&id=N, view=pages)
+    const THREE = /^3/.test(sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache, '$.version')) FROM #__extensions WHERE element = 'com_gridbox' AND type = 'component'")[0][0]);
+    const APPS = THREE ? 'app' : 'apps';
+    const listUrl = ADMIN + 'index.php?option=com_gridbox&view=' + APPS + '&id=' + appId;
     const post = (data) => page.evaluate(async (data) => {
       const cfg = JSON.parse(document.getElementById('mertools-lists-config').textContent);
       const one = (d) => {
@@ -38,6 +41,8 @@ run(async ({ login }) => {
     await post({ mertools_action: 'list_columns', order: JSON.stringify(['title', 'price', 'sale_price', 'tags', 'page_category', 'id']), known: JSON.stringify(builtin) });
     await page.goto(listUrl);
     const rowIds = () => page.evaluate(() => [...document.querySelectorAll('table tbody:not(.mt-ghosts) input[name="cid[]"]')].map((i) => Number(i.value)));
+    // a list on one page (the Gridbox 3 copy's app has 11 products): 5 a page, kept in the session as Gridbox keeps it
+    if (!(await page.$('.pagination__wrapper a[aria-label$=" 2"]'))) await page.goto(listUrl + '&limit=5');
     const limit = (await rowIds()).length;
     check('tags column shown', await page.$('th.mt-col-tags[data-mt-sort="tags"]') !== null);
     const tagCells = await page.evaluate(() => [...document.querySelectorAll('table tbody tr')].slice(0, 5).map((tr) => [Number(tr.querySelector('input[name="cid[]"]').value), tr.querySelector('.mt-col-tags').textContent.trim().replace(/\s+/g, ' ')]));
@@ -105,7 +110,7 @@ run(async ({ login }) => {
         && el.getBoundingClientRect().width && shown(el) && Math.abs(lum(getComputedStyle(el).color) - bgOf(el)) < 0.3)
         .map((el) => el.className + ' "' + el.textContent.trim().slice(0, 20) + '"');
     });
-    const views = ['option=com_gridbox', 'option=com_gridbox&view=pages', 'option=com_gridbox&view=apps&id=' + appId, 'option=com_gridbox&view=tags',
+    const views = ['option=com_gridbox', 'option=com_gridbox&view=' + (THREE ? 'app' : 'pages'), 'option=com_gridbox&view=' + APPS + '&id=' + appId, 'option=com_gridbox&view=tags',
       'option=com_gridbox&view=orders', 'option=com_gridbox&view=storesettings', 'option=com_gridbox&view=system', 'option=com_mertools'];
     const audit = async (page) => {
       const out = {};
@@ -127,7 +132,9 @@ run(async ({ login }) => {
     // ------------------------------------------------------------ light mode: Gridbox as it is
     page = await login('light');
     await page.goto(listUrl);
-    const light = await page.evaluate(() => [document.documentElement.getAttribute('data-color-scheme'), getComputedStyle(document.querySelector('.main-table, table')).backgroundColor]);
+    // (Gridbox 3: a transparent table on the grey page, its head white)
+    const light = await page.evaluate((three) => [document.documentElement.getAttribute('data-color-scheme'),
+      getComputedStyle(document.querySelector(three ? '.main-table th' : '.main-table, table')).backgroundColor], THREE);
     check('light: Gridbox keeps its white list', light[0] === 'light' && light[1] === 'rgb(255, 255, 255)', light.join(' '));
     const lightAudit = await audit(page);
     for (const v of views) {

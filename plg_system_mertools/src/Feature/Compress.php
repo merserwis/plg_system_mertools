@@ -113,7 +113,7 @@ final class Compress extends Feature
             if ($view === 'editor' && $edit === '') {
                 $type = $db->setQuery('SELECT a.type FROM ' . $db->quoteName('#__gridbox_pages', 'p') . ' JOIN ' . $db->quoteName('#__gridbox_app', 'a')
                     . ' ON a.id = p.app_id WHERE p.id = ' . $id, 0, 1)->loadResult();
-            } elseif (($view === 'editor' && \in_array($edit, ['blog', 'post-layout'], true)) || $view === 'apps') {
+            } elseif (($view === 'editor' && \in_array($edit, ['blog', 'post-layout'], true)) || $view === 'apps' || $view === 'app') {
                 // the layouts of an app and its panel: the id is the app's
                 $type = $db->setQuery('SELECT type FROM ' . $db->quoteName('#__gridbox_app') . ' WHERE id = ' . $id, 0, 1)->loadResult();
             } else {

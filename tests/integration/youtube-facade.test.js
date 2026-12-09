@@ -21,9 +21,21 @@ const params = sql(`SELECT params FROM #__extensions WHERE ${PLUGIN}`)[0][0];
 const q = (s) => "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
 const setParams = (pairs) => sql(`UPDATE #__extensions SET params = JSON_SET(params, ${Object.entries(pairs).map(([k, v]) => `'$.${k}', ${q(v)}`).join(', ')}) WHERE ${PLUGIN}`);
 // a published product with two or more films pasted in its description
-const ID = Number(sql(`SELECT f.page_id FROM #__gridbox_page_fields f JOIN #__gridbox_pages p ON p.id = f.page_id
+let ID = Number((sql(`SELECT f.page_id FROM #__gridbox_page_fields f JOIN #__gridbox_pages p ON p.id = f.page_id
   WHERE p.published = 1 AND p.page_category <> 'trashed' AND f.value LIKE '%<iframe%youtube.com/embed/%' GROUP BY f.page_id
-  HAVING SUM((LENGTH(f.value) - LENGTH(REPLACE(f.value, 'youtube.com/embed/', ''))) / 18) >= 2 ORDER BY f.page_id DESC LIMIT 1`)[0][0]);
+  HAVING SUM((LENGTH(f.value) - LENGTH(REPLACE(f.value, 'youtube.com/embed/', ''))) / 18) >= 2 ORDER BY f.page_id DESC LIMIT 1`)[0] || [0])[0]);
+// none (the Gridbox 3 copy shows no product field with films): two films pasted into the first text of a page with its
+// own style, its HTML put back afterwards
+const FIXTURE = !ID && sql(`SELECT id, params FROM #__gridbox_pages WHERE published = 1 AND page_category <> 'trashed' AND LENGTH(style) > 2
+  AND params LIKE '%<div class="content-text"%' ORDER BY id LIMIT 1`)[0];
+const unfix = () => FIXTURE && sql(`UPDATE #__gridbox_pages SET params = ${q(FIXTURE[1])} WHERE id = ${FIXTURE[0]}`);
+if (FIXTURE) {
+  ID = Number(FIXTURE[0]);
+  sql(`UPDATE #__gridbox_pages SET params = ${q(FIXTURE[1].replace(/<div class="content-text"[^>]*>/, (t) => t
+    + '<p><iframe width="560" height="315" src="https://www.youtube.com/embed/yiqbq_-v0RM" frameborder="0" allowfullscreen></iframe></p>'
+    + '<p><iframe width="560" height="315" src="https://www.youtube.com/embed/bHYXIThpjgA" frameborder="0" allowfullscreen></iframe></p>'))} WHERE id = ${ID}`);
+  process.on('exit', unfix);
+}
 const PAGE = URL_ + '/index.php?option=com_gridbox&view=page&id=' + ID;
 const YT = /(^|\.)(youtube(-nocookie)?\.com|googlevideo\.com|ggpht\.com)$/;
 // a film's frame as Speedup makes it, with the page's nonce (the plugin's own code, in the container)
@@ -132,5 +144,6 @@ run(async ({ login }) => {
     await list.close();
   } finally {
     sql(`UPDATE #__extensions SET params = ${q(params)} WHERE ${PLUGIN}`);
+    unfix();
   }
 });

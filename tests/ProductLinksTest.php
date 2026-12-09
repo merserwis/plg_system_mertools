@@ -96,6 +96,9 @@ $radios = [
     ['<input type="radio" name="extra-5" class="active" value="7" checked><input type="text" name="variation-8" class="active" value="9">',
      '<input type="radio" name="extra-5" class="active" value="7" checked><input type="text" name="variation-8" class="active" value="9">'],
     ['<p>no options</p>', '<p>no options</p>'],
+    // Gridbox 3 (Variations/Radio.php): the chosen one is only checked, its script reads checked: left alone
+    ['<input type="radio" name="variation-8" value="91"><input type="radio" name="variation-8" value="92" checked>',
+     '<input type="radio" name="variation-8" value="91"><input type="radio" name="variation-8" value="92" checked>'],
 ];
 foreach ($radios as $i => [$in, $exp]) {
     $got = ProductLinks::markChosenRadios($in);

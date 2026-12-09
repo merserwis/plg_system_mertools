@@ -7,6 +7,9 @@
  * hidden field counts as not filled in the conditions of other rules (a field shown by a field that is
  * hidden hides too), is not required (Gridbox's check of the form passes it over, its warning goes) and
  * goes into the order empty; what was typed in stays in it for when it is shown again.
+ *
+ * Gridbox 3 (fields .ba-checkout-form-field): it checks the fields by their required attribute and sends
+ * what each holds, so a hidden field gives up both; they are kept in data-mt-* and put back when it shows.
  */
 (() => {
   'use strict';
@@ -42,7 +45,7 @@
     }
     if (type === 'country') {
       // the name of the country chosen (the field keeps its number)
-      const select = field.querySelector('select[data-type="country"]');
+      const select = field.querySelector('select[data-type="country"]') || field.querySelector('select');
 
       return select && select.value ? [select.options[select.selectedIndex].text] : [];
     }
@@ -76,10 +79,26 @@
 
   const checkout = () => (window.app && window.app.checkoutForm) || null;
 
+  /** Gridbox 3: a field hidden is neither required nor sent (its value and required kept), shown gets them back */
+  const park = (field, hidden) => field.querySelectorAll('input, select, textarea').forEach((el) => {
+    const d = el.dataset;
+    const check = el.type === 'checkbox' || el.type === 'radio';
+    if (hidden) {
+      if (el.required) { d.mtRequired = '1'; el.required = false; el.classList.remove('ba-required'); }
+      if (check ? el.checked : el.value !== '') { d.mtValue = el.value; if (check) el.checked = false; else el.value = ''; }
+    } else {
+      if (d.mtRequired) el.required = true;
+      if ('mtValue' in d) { if (check) el.checked = true; else el.value = d.mtValue; }
+      delete d.mtRequired;
+      delete d.mtValue;
+    }
+  });
+
   /** a field hidden or shown; a warning of Gridbox's check on what is hidden goes with it */
   const hide = (field, hidden) => {
     if (field.classList.contains(HIDDEN) === hidden) return false;
     field.classList.toggle(HIDDEN, hidden);
+    if (field.classList.contains('ba-checkout-form-field')) park(field, hidden);
     const form = checkout();
     if (hidden && form && typeof form.removeAlertTooltip === 'function') {
       [field, ...field.querySelectorAll('input, select, textarea')].forEach((el) => {
@@ -91,7 +110,7 @@
   };
 
   const follow = (item, rules) => {
-    const field = (id) => item.querySelector('.ba-checkout-form-fields[data-name="' + id + '"]');
+    const field = (id) => item.querySelector('.ba-checkout-form-fields[data-name="' + id + '"], .ba-checkout-form-field[data-name="' + id + '"]');
     const targets = new Map();
     rules.forEach((rule) => rule.then.forEach((action) => {
       const el = field(action.field);
@@ -128,6 +147,15 @@
     if ($) $(item).on('input change', run);
     else ['input', 'change'].forEach((type) => item.addEventListener(type, run));
   });
+
+  // a value put into a hidden field (a script, the browser's autofill) is taken back before Gridbox hears of it:
+  // Gridbox 3 sends every input at once (store.setCustomerInfo) and reads each field's value into the order
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (!el || typeof el.closest !== 'function' || !el.closest('.ba-checkout-form-field.' + HIDDEN)) return;
+    if (el.type === 'checkbox' || el.type === 'radio') el.checked = false; else if ('value' in el) el.value = '';
+    e.stopImmediatePropagation();
+  }, true);
 
   // Gridbox's check of the form and the data of the order (its checkoutForm, from a module it loads
   // when the page is shown): a hidden field is neither required nor sent

@@ -18,7 +18,7 @@ const php = 'define("_JEXEC", 1); spl_autoload_register(function ($c) { if ($c =
   + ' require "plg_system_mertools/src/Tool/Speedup.php"; require "plg_system_mertools/src/Tool/Consent.php";'
   + ' echo Merserwis\\Plugin\\System\\MerTools\\Tool\\Consent::holdVideoBackground(\'<script src="/templates/gridbox/js/gridbox.js"></script>\', "#123456");';
 const out = execFileSync('docker', ['run', '--rm', '-v', ROOT + ':/w', '-w', '/w', 'php:8.5-cli', 'php', '-r', php], { encoding: 'utf8' });
-const hold = /<script>(\(function\(w,d\)\{var a=w\.app;[\s\S]*?)<\/script>$/.exec(out)[1];
+const hold = /<script>(\(function\(w,d\)\{[\s\S]*?)<\/script>$/.exec(out)[1];
 
 let fail = 0;
 const check = (label, ok, info = '') => { if (!ok) fail++; console.log((ok ? 'OK   ' : 'FAIL ') + label + (ok || !info ? '' : '  ' + info)); };
@@ -30,16 +30,18 @@ const PAGE = '<!DOCTYPE html><body><section class="ba-section" id="s1"></section
 
 (async () => {
   const browser = await chromium.launch();
-  const run = async (consent) => {
+  // g3: Gridbox 3 loads gridbox.js with defer, so the hold runs before window.app exists and hooks in on DOMContentLoaded
+  const run = async (consent, g3 = false) => {
     const page = await browser.newPage();
     await page.route('https://i.ytimg.com/**', (r) => r.fulfill({ status: 404, body: '' }));
     await page.setContent(PAGE);
-    return page.evaluate(({ hold, consent, yt, vimeo, mp4 }) => {
+    return page.evaluate(({ hold, consent, yt, vimeo, mp4, g3 }) => {
       window.mertoolsConsent = consent;
+      if (g3) (0, eval)(hold);
       const bg = (v) => ({ desktop: { background: { type: 'video', video: v } } });
       window.app = { items: { s1: bg(yt), s2: bg(mp4), s3: bg(vimeo),
         f1: { sides: { frontside: { desktop: { background: { type: 'none' } } }, backside: bg(yt) } } }, theme: bg(yt) };
-      (0, eval)(hold);
+      if (g3) document.dispatchEvent(new Event('DOMContentLoaded')); else (0, eval)(hold);
       const made = [];
       // Gridbox's module, loaded later: its player made in a div of .ba-video-background in the item
       window.app.setVideo = (id, v) => made.push(v.type + ':' + id);
@@ -60,7 +62,7 @@ const PAGE = '<!DOCTYPE html><body><section class="ba-section" id="s1"></section
         window.dispatchEvent(new CustomEvent('mertools:consent', { detail: window.mertoolsConsent }));
         res({ before, after: made.slice(), painted, pics });
       }, 300));
-    }, { hold, consent, yt, vimeo, mp4 });
+    }, { hold, consent, yt, vimeo, mp4, g3 });
   };
 
   let r = await run(null);
@@ -74,6 +76,9 @@ const PAGE = '<!DOCTYPE html><body><section class="ba-section" id="s1"></section
   check('other levels only: still held', JSON.stringify(r.before) === JSON.stringify(['source:v1']), JSON.stringify(r.before));
   r = await run({ functionality: true });
   check('functional allowed: nothing held, nothing painted', r.before.length === 5 && Object.values(r.painted).every((p) => p[0] === ''), JSON.stringify(r));
+  r = await run(null, true);
+  check('Gridbox 3 (deferred gridbox.js): held from DOMContentLoaded, started on the consent', JSON.stringify(r.before) === JSON.stringify(['source:v1'])
+    && r.painted.s1[0] === 'rgb(18, 52, 86)' && r.after.length === 5, JSON.stringify(r));
   await browser.close();
   console.log(fail ? 'FAILED: ' + fail : 'ALL PASS');
   process.exit(fail ? 1 : 0);

@@ -95,7 +95,7 @@ final class JsonLd
     /** @return array<int, array{0: string, 1: string, 2: string}> the JSON-LD blocks: [whole tag, its opening tag, its text] */
     private static function blocks(string $html): array
     {
-        preg_match_all('#(<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>)(.*?)</script>#is', $html, $m, PREG_SET_ORDER);
+        preg_match_all('#(<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>)([^<]*+(?:<(?!/script>)[^<]*+)*+)</script>#is', $html, $m, PREG_SET_ORDER);
 
         return $m;
     }

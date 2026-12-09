@@ -31,8 +31,11 @@ run(async ({ login, editor }) => {
   }, [appId, category, theme, title]);
   const id = Number((sql(`SELECT id FROM #__gridbox_pages WHERE title = '${title}'`)[0] || [0])[0]);
   check('a new post made', id > 0, String(id));
+  // (Gridbox 3 shows its save button before the page in its frame is ready)
+  const ready = () => page.waitForFunction(() => window.app && app.editor && app.editor.document && app.editor.document.querySelector('#ba-edit-section'), null, { timeout: 60000 });
   try {
     await editor(page, id);
+    await ready();
     const before = await page.evaluate(() => [...app.editor.document.querySelectorAll('#ba-edit-section .ba-item-text .content-text')].map((e) => e.textContent.trim()));
     check('a new post: Gridbox\'s empty text', before.some((t) => /zacznij pisać|Start Typing/i.test(t)), JSON.stringify(before));
     await page.setInputFiles('input[type=file][accept*=".md"]', FILE);
@@ -40,7 +43,8 @@ run(async ({ login, editor }) => {
     await page.waitForTimeout(1500);
     const read = () => page.evaluate(() => [...app.editor.document.querySelectorAll('#ba-edit-section .ba-item-text, #ba-edit-section .ba-item-headline')]
       .map((e) => ({ type: e.classList.contains('ba-item-headline') ? 'h' : 't',
-        text: (e.querySelector('.content-text, .headline-wrapper > *') || e).textContent.replace(/\s+/g, ' ').trim() })));
+        // (innerText: paragraphs apart whether the saved page has a line between them, as Gridbox 3 writes it, or not)
+        text: (e.querySelector('.content-text, .headline-wrapper > *') || e).innerText.replace(/\s+/g, ' ').trim() })));
     const items = await read();
     const notices = await page.evaluate(() => [...document.querySelectorAll('#ba-notification, .ba-notification-message, #ba-notification p')].map((n) => n.textContent.trim()).filter(Boolean));
     check('three modules: text, heading, text', items.map((i) => i.type).join('') === 'tht', JSON.stringify(items));
@@ -54,6 +58,7 @@ run(async ({ login, editor }) => {
     await page.waitForFunction(() => document.querySelector('.gridbox-save').dataset.action !== 'clicked', null, { timeout: 30000 });
     await page.waitForTimeout(1500);
     await editor(page, id);
+    await ready();
     const again = await read();
     check('saved and opened again: the same modules and texts', JSON.stringify(again) === JSON.stringify(items), JSON.stringify(again));
   } finally {
