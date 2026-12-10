@@ -32,6 +32,77 @@ use Joomla\CMS\Router\Route;
     <?php if (!$this->gridbox) : ?>
         <div class="alert alert-warning"><?php echo Text::_('COM_MERTOOLS_NO_GRIDBOX'); ?></div>
     <?php endif; ?>
+    <?php if ($this->sliders) : ?>
+        <div class="alert alert-warning mt-sliders">
+            <h2 class="alert-heading h5"><?php echo Text::_('COM_MERTOOLS_SLIDERS_TITLE' . ($this->three ? '_3' : '')); ?></h2>
+            <p><?php echo Text::_('COM_MERTOOLS_SLIDERS_TEXT' . ($this->three ? '_3' : '')); ?></p>
+            <ul class="mb-0">
+                <?php foreach ($this->sliders as $place) : ?>
+                    <?php if (isset($place['more'])) : ?>
+                        <li class="mb-2"><?php echo Text::_('COM_MERTOOLS_SLIDERS_' . strtoupper($place['kind'])); ?>: <?php echo Text::sprintf('COM_MERTOOLS_SLIDERS_MORE', $place['more']); ?></li>
+                        <?php continue; ?>
+                    <?php endif; ?>
+                    <li class="mb-2"><?php echo Text::_('COM_MERTOOLS_SLIDERS_' . strtoupper($place['kind'])); ?>:
+                        <?php if ($place['id']) : ?>
+                            <a href="<?php echo Route::_('index.php?option=com_gridbox&task=gridbox.edit&id=' . $place['id']); ?>" target="_blank"><?php echo $this->escape($place['title']); ?></a>
+                        <?php else : ?>
+                            <?php echo $this->escape($place['title']); ?>
+                        <?php endif; ?>
+                        <?php if ($this->three && $place['id'] && $this->canConvert) : ?>
+                            <form action="<?php echo Route::_('index.php?option=com_mertools'); ?>" method="post" class="d-inline ms-2">
+                                <button type="submit" class="btn btn-sm btn-primary"><?php echo Text::_('COM_MERTOOLS_SLIDERS_CONVERT'); ?></button>
+                                <input type="hidden" name="task" value="sliders.update">
+                                <input type="hidden" name="id" value="<?php echo (int) $place['id']; ?>">
+                                <?php echo HTMLHelper::_('form.token'); ?>
+                            </form>
+                        <?php endif; ?>
+                        <?php if ($place['sliders']) : ?>
+                            <details class="mt-slides mt-1">
+                                <summary><?php echo Text::_('COM_MERTOOLS_SLIDERS_SHOW'); ?></summary>
+                                <?php foreach ($place['sliders'] as $slider) : ?>
+                                    <ol class="mt-1">
+                                        <?php foreach ($slider['slides'] as $slide) : ?>
+                                            <li><strong><?php echo $this->escape($slide['title']); ?></strong>
+                                                <?php if ($slide['image'] !== '') : ?>
+                                                    <br><?php echo Text::_('COM_MERTOOLS_SLIDERS_BACKGROUND'); ?>:
+                                                    <?php if ($slide['background'] === 'image' && ($src = $this->media($slide['image']))) : ?>
+                                                        <img src="<?php echo $this->escape($src); ?>" alt="" loading="lazy" style="max-height:3rem;max-width:6rem;vertical-align:middle">
+                                                    <?php endif; ?>
+                                                    <code><?php echo $this->escape($slide['image']); ?></code>
+                                                <?php endif; ?>
+                                                <?php if ($slide['link'] !== '') : ?>
+                                                    <br><?php echo Text::_('COM_MERTOOLS_SLIDERS_LINK'); ?>: <code><?php echo $this->escape($slide['link']); ?></code>
+                                                <?php endif; ?>
+                                                <?php if ($slide['blocks']) : ?>
+                                                    <ul>
+                                                        <?php foreach ($slide['blocks'] as $block) : ?>
+                                                            <li><em><?php echo $this->escape($block['type']); ?></em><?php echo $block['text'] !== '' ? ': ' . $this->escape($block['text']) : ''; ?>
+                                                                <?php foreach ($block['images'] as $image) : ?>
+                                                                    <?php if ($src = $this->media($image)) : ?>
+                                                                        <img src="<?php echo $this->escape($src); ?>" alt="" loading="lazy" style="max-height:3rem;max-width:6rem;vertical-align:middle">
+                                                                    <?php endif; ?>
+                                                                    <code><?php echo $this->escape($image); ?></code>
+                                                                <?php endforeach; ?>
+                                                                <?php foreach ($block['links'] as $link) : ?>
+                                                                    → <code><?php echo $this->escape($link); ?></code>
+                                                                <?php endforeach; ?>
+                                                            </li>
+                                                        <?php endforeach; ?>
+                                                    </ul>
+                                                <?php else : ?>
+                                                    <br><small><?php echo Text::_('COM_MERTOOLS_SLIDERS_EMPTY'); ?></small>
+                                                <?php endif; ?>
+                                            </li>
+                                        <?php endforeach; ?>
+                                    </ol>
+                                <?php endforeach; ?>
+                            </details>
+                        <?php endif; ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        </div>
+    <?php endif; ?>
 
     <?php if ($this->isNew) : ?>
         <div class="mt-start card mb-3">

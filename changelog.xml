@@ -3,6 +3,27 @@
     <changelog>
         <element>pkg_mertools</element>
         <type>package</type>
+        <version>2.0.1</version>
+        <fix>
+            <item>2.0.0: Steadier background work</item>
+        </fix>
+        <addition>
+            <item>Content Slider: a warning, what its slides hold, and Content Carousel in its place</item>
+        </addition>
+        <change>
+            <item>Gridbox 3 darkens its panel itself</item>
+            <item>2.0.0: Works with Gridbox 3</item>
+            <item>2.0.0: Locked apps also in Gridbox 3's list of content</item>
+            <item>2.0.0: Order statuses in Gridbox 3's list of orders</item>
+        </change>
+        <note>
+            <item><![CDATA[<a href="https://github.com/merserwis/plg_system_mertools/releases/tag/v2.0.1" target="_blank" rel="noopener noreferrer">The full list of changes of 2.0.1 (GitHub)</a>]]></item>
+            <item><![CDATA[<a href="https://github.com/merserwis/plg_system_mertools/releases" target="_blank" rel="noopener noreferrer">All versions and their changes (GitHub releases)</a>]]></item>
+        </note>
+    </changelog>
+    <changelog>
+        <element>pkg_mertools</element>
+        <type>package</type>
         <version>2.0.0</version>
         <fix>
             <item>Steadier background work</item>

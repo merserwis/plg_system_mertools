@@ -714,14 +714,14 @@ final class GridboxLists extends Feature
         $app      = $this->plugin->app();
         $input    = $app->getInput();
         $document = $app->getDocument();
-        if ((int) $this->plugin->params->get('list_dark', 1) !== 1 || $input->getCmd('option') !== 'com_gridbox' || !$document || $document->getType() !== 'html'
-            || $input->getCmd('tmpl', '') === 'component') {
+        // Gridbox 3 has a dark scheme of its own (by Atum's data-bs-theme): only MerTools' boxes need a twin, always (the
+        // setting, hidden there, is Gridbox 2's); its stylesheet of Gridbox 2, left behind by the update, is not the panel's any more
+        $three = GridboxStamp::three();
+        if ((!$three && (int) $this->plugin->params->get('list_dark', 1) !== 1) || $input->getCmd('option') !== 'com_gridbox' || !$document
+            || $document->getType() !== 'html' || $input->getCmd('tmpl', '') === 'component') {
             return;
         }
         $user = $app->getIdentity();
-        // Gridbox 3 has a dark scheme of its own (by Atum's data-bs-theme): only MerTools' boxes need a twin; its
-        // stylesheet of Gridbox 2, left behind by the update, is not the panel's any more
-        $three  = GridboxStamp::three();
         $source = JPATH_ADMINISTRATOR . '/components/com_gridbox/assets/css/ba-admin.css';
         if (!$user || $user->guest || (!$three && !is_file($source))) {
             return;

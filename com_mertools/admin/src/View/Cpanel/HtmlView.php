@@ -16,7 +16,9 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 use Joomla\CMS\Uri\Uri;
 use Merserwis\Component\MerTools\Administrator\Helper\Catalog;
+use Merserwis\Component\MerTools\Administrator\Helper\ContentSliders;
 use Merserwis\Component\MerTools\Administrator\Helper\Settings;
+use Merserwis\Plugin\System\MerTools\Tool\GridboxStamp;
 
 /**
  * The control panel: the tools as tiles in sections (with a dot that says whether each is on), the
@@ -35,6 +37,15 @@ class HtmlView extends BaseHtmlView
     protected bool $gridbox = false;
 
     protected bool $store = false;
+
+    /** the places of Gridbox 2's Content Slider (ContentSliders::find()) */
+    protected array $sliders = [];
+
+    /** Gridbox 3 is installed (the sliders are gone from the pages already) */
+    protected bool $three = false;
+
+    /** may turn a page's sliders into carousels (SlidersController) */
+    protected bool $canConvert = false;
 
     protected int $on = 0;
 
@@ -61,6 +72,10 @@ class HtmlView extends BaseHtmlView
         $defaults      = Settings::defaults();
         $this->store   = Settings::hasStore();
         $this->gridbox = Settings::hasGridbox();
+        if ($this->gridbox) {
+            $this->sliders = ContentSliders::find();
+            $this->three   = class_exists(GridboxStamp::class) && GridboxStamp::three();
+        }
         $this->tiles   = Catalog::tiles($params, $defaults, $this->store);
         $this->isNew   = Settings::isNew($params);
         foreach ($this->tiles as $tiles) {
@@ -74,6 +89,7 @@ class HtmlView extends BaseHtmlView
         $this->version  = (string) (Settings::manifest()?->version ?? '');
         $user           = $this->getCurrentUser();
         $this->canEdit  = $user->authorise('core.edit.state', 'com_plugins');
+        $this->canConvert = $user->authorise('core.edit', 'com_gridbox');
         $this->canTransfer = $user->authorise('core.edit', 'com_plugins') && $this->plugin !== null;
         // the button is answered by the plugin: not offered while it is off
         $this->canClear = $user->authorise('core.manage', 'com_cache') && $this->plugin && (int) $this->plugin->enabled;
@@ -94,6 +110,17 @@ class HtmlView extends BaseHtmlView
         $this->addToolbar();
 
         parent::display($tpl);
+    }
+
+    /** the address of a picture of the site's (a path of Gridbox's, or http(s)), or '' for anything else */
+    protected function media(string $path): string
+    {
+        $path = trim($path);
+        if (preg_match('#^https?://#i', $path)) {
+            return $path;
+        }
+
+        return $path !== '' && !preg_match('#^[a-z][a-z0-9+.-]*:|^//#i', $path) ? Uri::root() . ltrim($path, '/') : '';
     }
 
     protected function addToolbar(): void

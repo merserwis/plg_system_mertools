@@ -22,6 +22,7 @@ use Joomla\CMS\Form\FormFactoryInterface;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Registry\Registry;
+use Merserwis\Plugin\System\MerTools\Tool\GridboxStamp;
 
 final class Settings
 {
@@ -135,6 +136,11 @@ final class Settings
         $form = Factory::getContainer()->get(FormFactoryInterface::class)->createForm('com_mertools.page.' . $page, ['control' => 'jform']);
         $form->load('<form><fields name="params" addfieldprefix="' . htmlspecialchars((string) $fields['addfieldprefix'], ENT_QUOTES | ENT_XML1, 'UTF-8') . '">'
             . $xml . '</fields></form>');
+        // Gridbox 3 darkens its panel with Joomla's administrator itself: MerTools' twin of its stylesheet is not offered
+        // (MerTools' own boxes there follow the dark mode anyway)
+        if (class_exists(GridboxStamp::class) && GridboxStamp::three()) {
+            $form->removeField('list_dark', 'params');
+        }
 
         return $form;
     }

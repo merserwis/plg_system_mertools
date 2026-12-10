@@ -1,0 +1,152 @@
+{
+    "desktop": {
+        "view": {
+            "arrows": true,
+            "dots": true,
+            "height": 650
+        },
+        "gap": 20,
+        "slideset": {
+            "delay": 5000,
+            "mode": "set",
+            "count": 1,
+            "pause": false,
+            "autoplay": false
+        },
+        "padding": {
+            "default": {
+                "bottom": "",
+                "left": "",
+                "right": "",
+                "top": ""
+            },
+            "state": false,
+            "transition": {
+                "duration": 0.3,
+                "x1": 0.42,
+                "y1": 0,
+                "x2": 0.58,
+                "y2": 1
+            }
+        },
+        "border": {
+            "default": {
+                "bottom": "0",
+                "color": "@border",
+                "left": "0",
+                "right": "0",
+                "style": "solid",
+                "radius": "12",
+                "top": "0",
+                "width": ""
+            },
+            "state": false,
+            "transition": {
+                "duration": 0.3,
+                "x1": 0.42,
+                "y1": 0,
+                "x2": 0.58,
+                "y2": 1
+            }
+        },
+        "shadow": {
+            "default": {
+                "value": "",
+                "color": "@shadow"
+            },
+            "state": false,
+            "transition": {
+                "duration": 0.3,
+                "x1": 0.42,
+                "y1": 0,
+                "x2": 0.58,
+                "y2": 1
+            }
+        },
+        "margin": {
+            "default": {
+                "bottom": "",
+                "top": ""
+            },
+            "state": false,
+            "transition": {
+                "duration": 0.3,
+                "x1": 0.42,
+                "y1": 0,
+                "x2": 0.58,
+                "y2": 1
+            }
+        },
+        "arrows": {
+            "size": 16,
+            "colors": {
+                "default": {
+                    "color": "@icon",
+                    "background-color": "@bg-primary"
+                },
+                "hover": {
+                    "color": "@icon",
+                    "background-color": "@bg-secondary"
+                },
+                "state": true,
+                "transition": {
+                    "duration": 0.3,
+                    "x1": 0.42,
+                    "y1": 0,
+                    "x2": 0.58,
+                    "y2": 1
+                }
+            },
+            "color-bg": {
+                "type": "",
+                "gradient": {
+                    "effect": "linear",
+                    "angle": 45,
+                    "color1": "@primary",
+                    "position1": 25,
+                    "color2": "@accent",
+                    "position2": 75
+                }
+            },
+            "padding": 20,
+            "border": {
+                "color": "@border",
+                "radius": "50",
+                "style": "solid",
+                "width": "1"
+            },
+            "shadow": {
+                "value": "1",
+                "color": "@shadow"
+            }
+        },
+        "dots": {
+            "size": 12,
+            "normal": {
+                "color": "@bg-secondary"
+            },
+            "hover": {
+                "color": "@primary"
+            }
+        },
+        "disable": "0",
+        "slides": {
+            "1": {
+                "title": "Slide 1"
+            },
+            "2": {
+                "title": "Slide 2"
+            }
+        }
+    },
+    "tablet": {
+        "disable": "0"
+    },
+    "phone": {
+        "disable": "0"
+    },
+    "tag": "h5",
+    "type": "content-carousel",
+    "access": 1,
+    "suffix": ""
+}

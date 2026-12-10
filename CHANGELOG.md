@@ -2,6 +2,16 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 2.0.1 — 2026-12-10
+
+### 🎞️ Content Slider: a warning, what its slides hold, and Content Carousel in its place <!-- addition -->
+
+Gridbox 3 no longer has Gridbox 2's Content Slider and does not convert it: a page that uses it shows nothing in its place, its editor does not show it either, and the first save of the page in Gridbox 3 removes its slides for good. MerTools' control panel now lists every place that uses it (pages and posts with a link to their editor, layouts of apps, system pages, the theme's header or footer, the library), on Gridbox 2 before the update and on Gridbox 3 after it, with what each slide holds: its title, background, link, and the texts, pictures and links of its elements. With Gridbox 3 the button *Turn into Content Carousel* changes a page's sliders into Content Carousels with the same slides: their content, each slide's background and overlay, the slider's height (or full screen), arrows, dots, autoplay and its delay. The page as it was is kept first in Gridbox's own *Versions* of the page. The button works for whoever may edit that page in Gridbox (its permissions of the page), and not while the page is open in Gridbox's editor, also by the same person in another tab, whose save would undo it. A carousel cannot keep a link of a whole slide or the fade between slides; MerTools says so when it changes them. Past 50 places of one kind the list says how many more there are. The list disappears once no place uses the slider.
+
+### 🌙 Gridbox 3 darkens its panel itself <!-- change -->
+
+Gridbox 3 follows the dark mode of Joomla's administrator by itself, so the setting *Dark Gridbox panel* is shown only with Gridbox 2. With Gridbox 3 MerTools' own boxes in the panel (columns, the edit history, the drop area of images) always follow its dark mode.
+
 ## 2.0.0 — 2026-12-09
 
 ### 🧩 Works with Gridbox 3 <!-- change -->
