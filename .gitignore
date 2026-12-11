@@ -1,2 +1,3 @@
 /build/
 /pkg_mertools-*.zip
+/tests/integration/.icons-test-trashed-*.json

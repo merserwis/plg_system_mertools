@@ -110,6 +110,39 @@ use Joomla\CMS\Router\Route;
             </ul>
         </div>
     <?php endif; ?>
+    <?php if ($this->icons) : ?>
+        <div class="alert alert-warning mt-icons">
+            <h2 class="alert-heading h5"><?php echo Text::_('COM_MERTOOLS_ICONS_TITLE'); ?></h2>
+            <p><?php echo Text::_('COM_MERTOOLS_ICONS_TEXT'); ?></p>
+            <?php if ($this->canConvert) : ?>
+                <form action="<?php echo Route::_('index.php?option=com_mertools'); ?>" method="post" class="mb-3">
+                    <button type="submit" class="btn btn-primary"><?php echo Text::_('COM_MERTOOLS_ICONS_CONVERT_ALL'); ?></button>
+                    <input type="hidden" name="task" value="icons.updateAll">
+                    <?php echo HTMLHelper::_('form.token'); ?>
+                </form>
+            <?php endif; ?>
+            <ul class="mb-0">
+                <?php foreach ($this->icons as $page) : ?>
+                    <?php if (isset($page['more'])) : ?>
+                        <li class="mb-2"><?php echo Text::sprintf('COM_MERTOOLS_ICONS_MORE', $page['more']); ?></li>
+                        <?php continue; ?>
+                    <?php endif; ?>
+                    <li class="mb-2">
+                        <a href="<?php echo Route::_('index.php?option=com_gridbox&task=gridbox.edit&id=' . $page['id']); ?>" target="_blank"><?php echo $this->escape($page['title']); ?></a>
+                        <small class="ms-1">(<?php echo Text::sprintf('COM_MERTOOLS_ICONS_COUNT', $page['icons']); ?><?php if ($page['missing']) : ?>; <?php echo Text::sprintf('COM_MERTOOLS_ICONS_UNKNOWN', $this->escape(implode(', ', $page['missing']))); ?><?php endif; ?>)</small>
+                        <?php if ($this->canConvert && $page['icons']) : ?>
+                            <form action="<?php echo Route::_('index.php?option=com_mertools'); ?>" method="post" class="d-inline ms-2">
+                                <button type="submit" class="btn btn-sm btn-primary"><?php echo Text::_('COM_MERTOOLS_ICONS_CONVERT'); ?></button>
+                                <input type="hidden" name="task" value="icons.update">
+                                <input type="hidden" name="id" value="<?php echo (int) $page['id']; ?>">
+                                <?php echo HTMLHelper::_('form.token'); ?>
+                            </form>
+                        <?php endif; ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        </div>
+    <?php endif; ?>
 
     <?php if ($this->isNew) : ?>
         <div class="mt-start card mb-3">

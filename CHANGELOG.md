@@ -2,6 +2,12 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 2.0.3 — 2026-12-11
+
+### ✳️ Gridbox 2's icons back with Gridbox 3, as SVG <!-- addition -->
+
+Gridbox 3 has no icon fonts of Gridbox 2 — Font Awesome, Flaticon and Material — so after the update the icons of a page were empty: on the site and in the editor, and the fields of an icon showed only the name of a class. MerTools brings the three fonts with it. Where the site no longer has them, its pages and Gridbox 3's editor show the old icons again from MerTools' copy. Gridbox 3's *Icon Library* has tabs *Font Awesome Solid*, *Font Awesome Regular*, *Font Awesome Brands*, *Flaticon* and *Material* beside the site's own icons, with Gridbox's search; an icon picked there is made as SVG from the font on the site and added to the site's own icons, once. The control panel lists the pages and posts that still use icons of the fonts, with a link to their editor and how many there are, and *Turn icons into SVG* (for one page or all of them) changes them into the same icons as SVG, which Gridbox 3 knows: the icons in the page and those chosen in the settings of its elements (buttons, icon lists, social icons, breadcrumbs, menus). Each page as it was is kept first in Gridbox's own *Versions* of the page; only for whoever may edit that page, and not while it is open in Gridbox's editor. An Icon element gets back the size it had in Gridbox 2. The theme's header and footer and the layouts of apps keep their icons from the fonts.
+
 ## 2.0.2 — 2026-12-11
 
 ### 🎞️ Every Content Slider turned at once <!-- addition -->

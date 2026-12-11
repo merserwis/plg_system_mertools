@@ -306,6 +306,9 @@ Gridbox never removes a cart, so its cart tables only grow. **Clean and optimise
 ### 🎞️ Content Slider — a warning before Gridbox 3, and Content Carousel in its place (2.0.1)
 Gridbox 3 has no Content Slider of Gridbox 2: a page with it shows nothing in its place and the first save in Gridbox 3's editor removes it. The control panel lists every place that uses it (pages and posts with a link to the editor, app layouts, system pages, the theme's header and footer, the library), on Gridbox 2 and on Gridbox 3, with what each slide holds. With Gridbox 3 *Turn into Content Carousel* changes a page's sliders into Content Carousels with the same slides, backgrounds, overlays, height, arrows, dots and autoplay; the page as it was is kept first in Gridbox's *Versions*. Only for those who may edit the page, and not while it is open in Gridbox's editor. A link of a whole slide and the fade between slides cannot be kept; MerTools says so.
 
+### ✳️ Icons of Gridbox 2 with Gridbox 3 — as SVG (2.0.3)
+Gridbox 3 has no Font Awesome, Flaticon or Material of Gridbox 2, so their icons were empty after the update. MerTools brings the three fonts: pages and Gridbox 3's editor show the old icons from them where the site no longer has its own. Gridbox 3's *Icon Library* gets a tab for each pack (Font Awesome Solid, Regular, Brands, Flaticon, Material); an icon picked there is made as SVG from the font and added to the site's own icons. The control panel lists the pages and posts with icons of the fonts and *Turn icons into SVG* changes them, in the page and in the settings of its elements, into the same icons as SVG; the page as it was is kept first in Gridbox's *Versions*. Only for those who may edit the page, and not while it is open in Gridbox's editor.
+
 ### 🛡 Apps protection — no app deleted by one click, and copies to restore
 
 Gridbox deletes an app — a shop, a blog — with one click on the **X** of its card on the Gridbox dashboard and one “Delete” in its question: the app, every product or post in it, its categories, fields, product data, tags, comments and reviews, past the trash and for good. There is no undo.
@@ -502,3 +505,5 @@ English (default) and Polish. The settings follow the language of the Joomla adm
 ## License
 
 GNU General Public License version 3. Copyright © 2026 Merserwis.
+
+The icon fonts in `media/icons`, from Gridbox 2: Font Awesome Free 5 by Fonticons, Inc. (fonts SIL OFL 1.1, icons CC BY 4.0), Material Design Iconic Font by Sergey Kupletsky (SIL OFL 1.1), and the Flaticon outline set of Gridbox by Balbooa.

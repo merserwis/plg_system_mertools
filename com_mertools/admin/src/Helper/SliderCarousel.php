@@ -341,7 +341,7 @@ final class SliderCarousel
      * The page with what is no markup blanked out, at the same length: comments, the inside of script, style and
      * textarea, and < > in quoted attribute values — so a "<div" in them is not taken for a tag.
      */
-    private static function mask(string $html): string
+    public static function mask(string $html): string
     {
         $attrs = static fn (string $tag): string => preg_replace_callback('#"[^"]*"|\'[^\']*\'#', static fn ($q) => strtr($q[0], '<>', '  '), $tag);
 
@@ -362,7 +362,7 @@ final class SliderCarousel
     }
 
     /** where the element whose start tag begins at $start ends (after its end tag), or -1 */
-    private static function close(string $html, int $start, string $tag): int
+    public static function close(string $html, int $start, string $tag): int
     {
         $depth = 0;
         $at    = $start;

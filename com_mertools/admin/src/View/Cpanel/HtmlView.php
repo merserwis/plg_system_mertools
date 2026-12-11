@@ -16,6 +16,7 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 use Joomla\CMS\Uri\Uri;
 use Merserwis\Component\MerTools\Administrator\Helper\Catalog;
+use Merserwis\Component\MerTools\Administrator\Helper\ContentIcons;
 use Merserwis\Component\MerTools\Administrator\Helper\ContentSliders;
 use Merserwis\Component\MerTools\Administrator\Helper\Settings;
 use Merserwis\Plugin\System\MerTools\Tool\GridboxStamp;
@@ -41,10 +42,13 @@ class HtmlView extends BaseHtmlView
     /** the places of Gridbox 2's Content Slider (ContentSliders::find()) */
     protected array $sliders = [];
 
+    /** under Gridbox 3, the pages with icons of Gridbox 2's fonts (ContentIcons::find()) */
+    protected array $icons = [];
+
     /** Gridbox 3 is installed (the sliders are gone from the pages already) */
     protected bool $three = false;
 
-    /** may turn a page's sliders into carousels (SlidersController) */
+    /** may turn a page's sliders into carousels and its icons into SVG (SlidersController, IconsController) */
     protected bool $canConvert = false;
 
     protected int $on = 0;
@@ -75,6 +79,7 @@ class HtmlView extends BaseHtmlView
         if ($this->gridbox) {
             $this->sliders = ContentSliders::find();
             $this->three   = class_exists(GridboxStamp::class) && GridboxStamp::three();
+            $this->icons   = $this->three ? ContentIcons::find() : [];
         }
         $this->tiles   = Catalog::tiles($params, $defaults, $this->store);
         $this->isNew   = Settings::isNew($params);

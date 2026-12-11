@@ -100,14 +100,6 @@ final class ContentSliders
         return $out;
     }
 
-    /**
-     * A page's sliders turned into carousels (Gridbox 3 only): the page as it was first kept as a version of
-     * Gridbox's own (its editor lists it under Versions and brings it back), then its HTML and settings written and
-     * its stylesheet removed, which Gridbox 3 makes again from the new settings at the next view.
-     *
-     * @return array{done: list<string>, lost: array<string, list<string>>, failed: list<string>, version: string}|string
-     *         the result, or the language key of why nothing was done
-     */
     /** every page (not in the trash) with a slider, past the list's 50 too */
     public static function pageIds(): array
     {
@@ -118,21 +110,51 @@ final class ContentSliders
             ->where($db->quoteName('page_category') . ' <> ' . $db->quote('trashed'))->order($db->quoteName('id')))->loadColumn());
     }
 
+    /**
+     * A page's sliders turned into carousels (Gridbox 3 only): the page as it was first kept as a version of
+     * Gridbox's own (its editor lists it under Versions and brings it back), then its HTML and settings written and
+     * its stylesheet removed, which Gridbox 3 makes again from the new settings at the next view.
+     *
+     * @return array{done: list<string>, lost: array<string, list<string>>, failed: list<string>, version: string}|string
+     *         the result, or the language key of why nothing was done
+     */
     public static function convertPage(int $id, int $lockIdle): array|string
     {
-        $db  = Factory::getContainer()->get(DatabaseInterface::class);
-        $dir = JPATH_ROOT . self::DEFAULTS;
+        $dir      = JPATH_ROOT . self::DEFAULTS;
         $carousel = json_decode((string) @file_get_contents($dir . 'content-carousel.json'));
         $section  = json_decode((string) @file_get_contents($dir . 'section.json'));
         if (!\is_object($carousel) || !\is_object($section)) {
             return 'COM_MERTOOLS_SLIDERS_NO_GRIDBOX3';
         }
-        // whoever has the page open in the editor (the user as well, in another tab) would save it over the carousels
+
+        return self::rewrite($id, $lockIdle, 'COM_MERTOOLS_SLIDERS_', 'MerTools: Content Slider ' . date('Y-m-d H:i:s'), function (string $html, object $items) use ($carousel, $section): ?array {
+            $out = SliderCarousel::convert($html, $items, $carousel, $section, (int) floor(microtime(true) * 1000));
+
+            return $out['done'] ? $out : null;
+        });
+    }
+
+    /**
+     * A page changed by $convert, as a version of Gridbox's own first (its editor lists it under Versions and brings
+     * it back), then its HTML and settings written and its stylesheet removed, which Gridbox 3 makes again from the
+     * new settings at the next view. Not while the page is open in the editor (also by the same user: that editor
+     * would save it back) and not over a save made meanwhile.
+     *
+     * @param string                                   $prefix  of the language keys of why nothing was done (…LOCKED,
+     *                                                          …NO_PAGE, …NOTHING, …CHANGED)
+     * @param callable(string, object): (array|null)   $convert the page's HTML and settings: ['html', 'items', …] or
+     *                                                          null when there is nothing to change
+     *
+     * @return array|string what $convert gave, with the version's title as "version", or the language key
+     */
+    public static function rewrite(int $id, int $lockIdle, string $prefix, string $version, callable $convert): array|string
+    {
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
         if (class_exists(EditLock::class)) {
             try {
                 $locks = new EditLock($db);
                 if (EditLock::held($locks->get(EditLock::key('', $id)), time(), $lockIdle)) {
-                    return 'COM_MERTOOLS_SLIDERS_LOCKED';
+                    return $prefix . 'LOCKED';
                 }
             } catch (\Throwable $e) {
                 // no table of locks: nobody holds one
@@ -142,13 +164,12 @@ final class ContentSliders
             ->where($db->quoteName('id') . ' = ' . $id))->loadAssoc();
         $items = json_decode((string) ($page['style'] ?? ''));
         if (!$page || !\is_object($items)) {
-            return 'COM_MERTOOLS_SLIDERS_NO_PAGE';
+            return $prefix . 'NO_PAGE';
         }
-        $out = SliderCarousel::convert((string) $page['params'], $items, $carousel, $section, (int) floor(microtime(true) * 1000));
-        if (!$out['done']) {
-            return 'COM_MERTOOLS_SLIDERS_NOTHING';
+        $out = $convert((string) $page['params'], $items);
+        if (!$out) {
+            return $prefix . 'NOTHING';
         }
-        $version = 'MerTools: Content Slider ' . date('Y-m-d H:i:s');
         $row = (object) ['title' => $version, 'page_id' => $id, 'html' => $page['params'], 'items' => $page['style']];
         $db->insertObject('#__gridbox_pages_versions', $row);
         // written only where the page is still as it was read (a save meanwhile is not overwritten)
@@ -158,7 +179,7 @@ final class ContentSliders
             ->where($db->quoteName('id') . ' = ' . $id)->where($db->quoteName('style') . ' = ' . $db->quote((string) $page['style']));
         $db->setQuery($query)->execute();
         if ($db->getAffectedRows() !== 1) {
-            return 'COM_MERTOOLS_SLIDERS_CHANGED';
+            return $prefix . 'CHANGED';
         }
         @unlink(JPATH_ROOT . self::PAGE_CSS . $id . '.css');
 

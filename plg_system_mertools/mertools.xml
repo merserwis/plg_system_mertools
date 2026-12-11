@@ -6,7 +6,7 @@
     <creationDate>2026-10-28</creationDate>
     <copyright>Copyright (C) 2026 Merserwis. All rights reserved.</copyright>
     <license>GNU General Public License version 3</license>
-    <version>2.0.2</version>
+    <version>2.0.3</version>
     <description>PLG_SYSTEM_MERTOOLS_XML_DESCRIPTION</description>
     <namespace path="src">Merserwis\Plugin\System\MerTools</namespace>
     <files>
@@ -17,6 +17,7 @@
     </files>
     <media folder="media" destination="plg_system_mertools">
         <folder>js</folder>
+        <folder>icons</folder>
     </media>
     <scriptfile>script.php</scriptfile>
     <languages folder="language">
