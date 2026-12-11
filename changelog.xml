@@ -3,6 +3,31 @@
     <changelog>
         <element>pkg_mertools</element>
         <type>package</type>
+        <version>2.0.4</version>
+        <fix>
+            <item>Gridbox 2's Google fonts in Gridbox 3's editor</item>
+            <item>Pages look right after the update to Gridbox 3 without a save of each</item>
+            <item>2.0.0: Steadier background work</item>
+        </fix>
+        <addition>
+            <item>2.0.3: Gridbox 2's icons back with Gridbox 3, as SVG</item>
+            <item>2.0.2: Every Content Slider turned at once</item>
+            <item>2.0.1: Content Slider: a warning, what its slides hold, and Content Carousel in its place</item>
+        </addition>
+        <change>
+            <item>2.0.1: Gridbox 3 darkens its panel itself</item>
+            <item>2.0.0: Works with Gridbox 3</item>
+            <item>2.0.0: Locked apps also in Gridbox 3's list of content</item>
+            <item>2.0.0: Order statuses in Gridbox 3's list of orders</item>
+        </change>
+        <note>
+            <item><![CDATA[<a href="https://github.com/merserwis/plg_system_mertools/releases/tag/v2.0.4" target="_blank" rel="noopener noreferrer">The full list of changes of 2.0.4 (GitHub)</a>]]></item>
+            <item><![CDATA[<a href="https://github.com/merserwis/plg_system_mertools/releases" target="_blank" rel="noopener noreferrer">All versions and their changes (GitHub releases)</a>]]></item>
+        </note>
+    </changelog>
+    <changelog>
+        <element>pkg_mertools</element>
+        <type>package</type>
         <version>2.0.3</version>
         <fix>
             <item>2.0.0: Steadier background work</item>

@@ -12,11 +12,13 @@
  * (src/Feature, each made when first needed), in the order the events ask for it; the pure parts
  * (parsing, HTML changes, database stores) are in src/Tool and tested on their own (tests/).
  *
- *  - onAfterInitialise: canonical URL (runs of slashes redirected to the clean address), carts in use noted.
+ *  - onAfterInitialise: Gridbox's stylesheets made again once after Gridbox 3 is installed or updated, canonical
+ *    URL (runs of slashes redirected to the clean address), carts in use noted.
  *  - onAfterRoute: apps against deletion, edit lock, the watchers of Gridbox saves (introductions, Omnibus
  *    prices, aliases of moved pages, edit history, kept pages) and of uploads (pictures to compress), the
  *    requests of the settings panels; on the site the blog feeds, kept pages, links to a product option and
- *    Gridbox 2's icon packs for Gridbox 3's window of icons.
+ *    Gridbox 2's icon packs for Gridbox 3's window of icons, and the site's Google fonts put in Gridbox 3's library
+ *    of fonts before its editor reads it.
  *  - onAfterRender: the Gridbox lists of the administrator (columns, history, apps); on the site the
  *    finished page — faster first view, introductions, post rows, price on request, Omnibus lines, the
  *    stylesheets of Gridbox 2's icon fonts gone from the server — and the page to keep.
@@ -61,6 +63,8 @@ use Merserwis\Plugin\System\MerTools\Feature\EditorSave;
 use Merserwis\Plugin\System\MerTools\Feature\Feeds;
 use Merserwis\Plugin\System\MerTools\Feature\GridboxLists;
 use Merserwis\Plugin\System\MerTools\Feature\Hygiene;
+use Merserwis\Plugin\System\MerTools\Feature\FontLibrary;
+use Merserwis\Plugin\System\MerTools\Feature\GridboxStyles;
 use Merserwis\Plugin\System\MerTools\Feature\IconPacks;
 use Merserwis\Plugin\System\MerTools\Feature\AiBotsFeature;
 use Merserwis\Plugin\System\MerTools\Feature\ListPages;
@@ -98,7 +102,7 @@ use Merserwis\Plugin\System\MerTools\Tool\UrlNormalizer;
 
 final class MerTools extends CMSPlugin implements SubscriberInterface
 {
-    public const VERSION = '2.0.3';
+    public const VERSION = '2.0.4';
 
     /** the language file (60 KB) is loaded only where texts are needed, not on every page view */
     protected $autoloadLanguage = false;
@@ -239,6 +243,10 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
     public function onAfterInitialise(): void
     {
         $app = $this->getApplication();
+        // first: nothing served or kept with the stylesheets of the Gridbox before an update
+        if ($app->isClient('site') || $app->isClient('administrator')) {
+            $this->soft(fn () => $this->gridboxStyles()->refresh());
+        }
         if ($app->isClient('site')) {
             // the sitemaps: answered before the router, from the kept files
             $this->sitemaps()->serveSitemap();
@@ -287,6 +295,8 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
             }
             $this->locks()->editLock();
             $this->soft(fn () => $this->iconPacks()->endpoint());
+            $this->soft(fn () => $this->fontLibrary()->sync());
+            $this->soft(fn () => $this->gridboxStyles()->watch());
             $this->soft(fn () => $this->shop()->foldEndpoint());
         }
         if ($app->isClient('administrator') || $app->isClient('site')) {
@@ -404,6 +414,9 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
         // after the page of the list is judged: a page with every card taken out would look empty
         $new = $this->pages()->hideEnded($new);
         $new = $this->iconPacks()->fontFallback($new);
+        $this->soft(function () use (&$new): void {
+            $new = $this->gridboxStyles()->version($new);
+        }, true);
         $new = $this->speed()->speedup($new);
         $new = $this->hygiene()->html($new);
         if ($this->database()->introLtOn()) {
@@ -1105,6 +1118,16 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
     public function iconPacks(): IconPacks
     {
         return $this->features[IconPacks::class] ??= new IconPacks($this);
+    }
+
+    public function fontLibrary(): FontLibrary
+    {
+        return $this->features[FontLibrary::class] ??= new FontLibrary($this);
+    }
+
+    public function gridboxStyles(): GridboxStyles
+    {
+        return $this->features[GridboxStyles::class] ??= new GridboxStyles($this);
     }
 
     public function siteSchema(): SiteSchema

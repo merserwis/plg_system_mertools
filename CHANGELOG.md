@@ -2,6 +2,16 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 2.0.4 — 2026-12-11
+
+### 🔤 Gridbox 2's Google fonts in Gridbox 3's editor
+
+A Google font chosen with Gridbox 2 but not added to Gridbox's library of fonts (*Fonts* of the site) showed on the site and in Gridbox 2's editor, which named it in the field; Gridbox 3's editor lists only the fonts of the library, so its *Family* of that text (for example the theme's H1) was empty, though the site still showed the font. When Gridbox 3's editor opens, MerTools now adds to the library every Google font, with each of its weights, that the theme, the pages, the system pages, the apps or the global library use and the library lacks, as Gridbox's own *Add* of a Google font does; the editor then shows the font again. Fonts uploaded to the site and since removed from the library are not added.
+
+### 🎨 Pages look right after the update to Gridbox 3 without a save of each
+
+Gridbox writes a stylesheet of each page, post, app, system page and of the theme from their settings, and keeps it. Gridbox 3 does not remove the stylesheets Gridbox 2 made when it is installed, so after the update pages showed Gridbox 2's rules on Gridbox 3's elements — tabs without their look, icons of another size, some elements out of place — until the page was saved in Gridbox 3's editor, even with nothing changed: Gridbox's save removes all the stylesheets it made, and each is made again at its next view. Once Gridbox 3 is installed or updated, MerTools now does the same on the first view of the site: Gridbox's stylesheets, its minified files and Joomla's cache removed, the pages kept by MerTools emptied, and a new time of the theme and of each page, blog and system page in the addresses of their stylesheets, so a CDN or a browser that keeps the old stylesheet by its address takes the new one. Only one request does it, however many arrive at once. The first view of each page afterwards is a little slower, as after a save in Gridbox's editor. Nothing changes with Gridbox 2.
+
 ## 2.0.3 — 2026-12-11
 
 ### ✳️ Gridbox 2's icons back with Gridbox 3, as SVG <!-- addition -->

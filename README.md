@@ -309,6 +309,12 @@ Gridbox 3 has no Content Slider of Gridbox 2: a page with it shows nothing in it
 ### ✳️ Icons of Gridbox 2 with Gridbox 3 — as SVG (2.0.3)
 Gridbox 3 has no Font Awesome, Flaticon or Material of Gridbox 2, so their icons were empty after the update. MerTools brings the three fonts: pages and Gridbox 3's editor show the old icons from them where the site no longer has its own. Gridbox 3's *Icon Library* gets a tab for each pack (Font Awesome Solid, Regular, Brands, Flaticon, Material); an icon picked there is made as SVG from the font and added to the site's own icons. The control panel lists the pages and posts with icons of the fonts and *Turn icons into SVG* changes them, in the page and in the settings of its elements, into the same icons as SVG; the page as it was is kept first in Gridbox's *Versions*. Only for those who may edit the page, and not while it is open in Gridbox's editor.
 
+### 🔤 Google fonts of Gridbox 2 in Gridbox 3's editor (2.0.4)
+Gridbox 3's editor lists only the fonts of Gridbox's library, so a Google font chosen with Gridbox 2 outside the library was an empty *Family* there (the site still showed it). When the editor opens, MerTools adds such fonts, with the weights in use, to the library, as Gridbox's own *Add* of a Google font does.
+
+### 🎨 Gridbox 2's stylesheets made again after the update to Gridbox 3 (2.0.4)
+Gridbox 3 keeps the stylesheets Gridbox 2 made of the pages and the theme, so after the update elements looked wrong until each page was saved in the editor. Once after Gridbox 3 is installed or updated, MerTools removes them as Gridbox's save does (with its minified files, Joomla's cache and MerTools' kept pages) and gives the theme and each page, blog and system page a new time in the addresses of their stylesheets; Gridbox makes each again at the first view.
+
 ### 🛡 Apps protection — no app deleted by one click, and copies to restore
 
 Gridbox deletes an app — a shop, a blog — with one click on the **X** of its card on the Gridbox dashboard and one “Delete” in its question: the app, every product or post in it, its categories, fields, product data, tags, comments and reviews, past the trash and for good. There is no undo.
