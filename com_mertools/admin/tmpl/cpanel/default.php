@@ -36,6 +36,13 @@ use Joomla\CMS\Router\Route;
         <div class="alert alert-warning mt-sliders">
             <h2 class="alert-heading h5"><?php echo Text::_('COM_MERTOOLS_SLIDERS_TITLE' . ($this->three ? '_3' : '')); ?></h2>
             <p><?php echo Text::_('COM_MERTOOLS_SLIDERS_TEXT' . ($this->three ? '_3' : '')); ?></p>
+            <?php if ($this->three && $this->canConvert && array_filter(array_column($this->sliders, 'id'))) : ?>
+                <form action="<?php echo Route::_('index.php?option=com_mertools'); ?>" method="post" class="mb-3">
+                    <button type="submit" class="btn btn-primary"><?php echo Text::_('COM_MERTOOLS_SLIDERS_CONVERT_ALL'); ?></button>
+                    <input type="hidden" name="task" value="sliders.updateAll">
+                    <?php echo HTMLHelper::_('form.token'); ?>
+                </form>
+            <?php endif; ?>
             <ul class="mb-0">
                 <?php foreach ($this->sliders as $place) : ?>
                     <?php if (isset($place['more'])) : ?>

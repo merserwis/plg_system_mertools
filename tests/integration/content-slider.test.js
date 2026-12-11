@@ -41,7 +41,7 @@ run(async ({ login, editor }) => {
         return { title: box.querySelector('.alert-heading').textContent.trim(), items: places.map(label),
           links: places.map((li) => li.querySelector(':scope > a')?.getAttribute('href')).filter(Boolean),
           slides: places.map((li) => li.querySelector('details')?.textContent.replace(/\s+/g, ' ').trim() || ''),
-          buttons: places.map((li) => !!li.querySelector('form button')) };
+          buttons: places.map((li) => !!li.querySelector('form button')), all: !!box.querySelector(':scope > form button') };
       });
     };
     const before = await cpanel();
@@ -125,6 +125,7 @@ run(async ({ login, editor }) => {
       && slides.indexOf('MT first slide text') < slides.indexOf('MT second slide text'), slides);
     check('…' + (THREE ? 'and the button to turn it into a carousel' : 'without a button (no carousel in Gridbox 2)'),
       warned !== null && warned.buttons[warned.items.indexOf('Page: ' + TITLE)] === THREE, JSON.stringify(warned && warned.buttons));
+    check('…' + (THREE ? 'and the button to turn all of them' : 'without the button to turn all'), warned !== null && warned.all === THREE);
     // the link opens the page's editor (Gridbox 2's task, opened by MerTools under Gridbox 3)
     const link = await admin.evaluate(() => document.querySelector('.mt-sliders li a').href);
     await admin.goto(link, { waitUntil: 'load', timeout: 90000 });
@@ -144,31 +145,35 @@ run(async ({ login, editor }) => {
       // the button clicked by the Administrator: the messages
       const convert = async () => {
         await manager.goto(ADMIN + 'index.php?option=com_mertools', { waitUntil: 'load' });
-        await Promise.all([manager.waitForNavigation(), manager.click('.mt-sliders form button')]);
+        await Promise.all([manager.waitForNavigation(), manager.click('.mt-sliders li form button')]);
         return manager.evaluate(() => [...document.querySelectorAll('joomla-alert, .alert-message')].map((a) => a.textContent.replace(/\s+/g, ' ').trim()).join(' | '));
       };
       const untouched = () => { const [p, s] = sql(`SELECT params, style FROM #__gridbox_pages WHERE id = ${id}`)[0];
         return p === before[0] && s === before[1] && Number(sql(`SELECT COUNT(*) FROM #__gridbox_pages_versions WHERE page_id = ${id}`)[0][0]) === versions; };
       // the page's own rule: Edit refused to Administrators on this page (its permissions in Gridbox; the entry made
       // by Gridbox 3 when its editor opened the page, else one under the root for the test)
-      const deny = '{"core.edit":{"7":0}}';
-      const [asset] = sql(`SELECT id, rules FROM #__assets WHERE name = 'com_gridbox.page.${id}'`);
-      const [rootRgt] = asset ? [0] : sql('SELECT rgt FROM #__assets WHERE id = 1')[0];
-      if (asset) sql(`UPDATE #__assets SET rules = ${q(deny)} WHERE id = ${asset[0]}`);
-      let refused;
-      try {
-        if (!asset) {
-          sql('UPDATE #__assets SET rgt = rgt + 2 WHERE id = 1');
-          sql(`INSERT INTO #__assets (parent_id, lft, rgt, level, name, title, rules) VALUES (1, ${rootRgt}, ${rootRgt + 1}, 1, 'com_gridbox.page.${id}', ${q(TITLE)}, ${q(deny)})`);
+      // denyEdit(page) gives the function that puts its permissions back
+      const denyEdit = (pid) => {
+        const deny = '{"core.edit":{"7":0}}';
+        const [asset] = sql(`SELECT id, rules FROM #__assets WHERE name = 'com_gridbox.page.${pid}'`);
+        if (asset) {
+          sql(`UPDATE #__assets SET rules = ${q(deny)} WHERE id = ${asset[0]}`);
+          return () => sql(`UPDATE #__assets SET rules = ${q(asset[1])} WHERE id = ${asset[0]}`);
         }
+        const rootRgt = Number(sql('SELECT rgt FROM #__assets WHERE id = 1')[0][0]);
+        sql('UPDATE #__assets SET rgt = rgt + 2 WHERE id = 1');
+        sql(`INSERT INTO #__assets (parent_id, lft, rgt, level, name, title, rules) VALUES (1, ${rootRgt}, ${rootRgt + 1}, 1, 'com_gridbox.page.${pid}', ${q(TITLE)}, ${q(deny)})`);
+        return () => {
+          sql(`DELETE FROM #__assets WHERE name = 'com_gridbox.page.${pid}' AND lft = ${rootRgt}`);
+          sql(`UPDATE #__assets SET rgt = ${rootRgt} WHERE id = 1 AND rgt = ${rootRgt + 2}`);
+        };
+      };
+      let refused;
+      const allow = denyEdit(id);
+      try {
         refused = await convert();
       } finally {
-        if (asset) {
-          sql(`UPDATE #__assets SET rules = ${q(asset[1])} WHERE id = ${asset[0]}`);
-        } else {
-          sql(`DELETE FROM #__assets WHERE name = 'com_gridbox.page.${id}' AND lft = ${rootRgt}`);
-          sql(`UPDATE #__assets SET rgt = ${rootRgt} WHERE id = 1 AND rgt = ${rootRgt + 2}`);
-        }
+        allow();
       }
       check('Gridbox 3: an Administrator whom the page\'s permissions refuse Edit: nothing done', /permission/i.test(refused) && untouched(), refused);
       // the page open in Gridbox's editor, also by the same user (in another tab): its save would undo the carousel
@@ -179,7 +184,6 @@ run(async ({ login, editor }) => {
       sql(`DELETE FROM #__mertools_locks WHERE lock_key = 'page:${id}'`);
       check('…the page open in the editor by the same user: nothing done', /open in Gridbox's editor/.test(locked) && untouched(), locked);
       const messages = await convert();
-      await manager.context().close();
       check('turned into a carousel: the message, with what it could not keep (the slide\'s link, the fade)', /Content Carousels: 1/.test(messages)
         && /links of whole slides/.test(messages) && /effect of the change of slides/.test(messages), messages);
       const [params, style] = sql(`SELECT params, style FROM #__gridbox_pages WHERE id = ${id}`)[0];
@@ -242,6 +246,49 @@ run(async ({ login, editor }) => {
       // a slider left as it came from Gridbox 2: Gridbox 3's first save of the page drops it for good, the warning with it
       sql(`UPDATE #__gridbox_pages SET params = ${q(before[0])}, style = ${q(before[1])} WHERE id = ${id}`);
       check('the slider back: the warning back', (await cpanel()) !== null);
+      // "Turn all" by the Administrator: every page's sliders at once, a page open in the editor and one the
+      // page's permissions refuse left as they were
+      const copy = (n) => {
+        sql(`INSERT INTO #__gridbox_pages (title, theme, params, style, fonts, page_alias, page_category, app_id, page_access, published, intro_text, language, created,
+          meta_description, meta_keywords, share_description, schema_markup, robots) SELECT ${q(TITLE + ' ' + n)}, theme, params, style, fonts, 'mt-content-slider-test-${n}',
+          '', 0, 1, 1, '', '*', NOW(), '', '', '', '', '' FROM #__gridbox_pages WHERE id = ${id}`);
+        return Number(sql(`SELECT MAX(id) FROM #__gridbox_pages WHERE title = ${q(TITLE + ' ' + n)}`)[0][0]);
+      };
+      const id2 = copy(2);
+      const id3 = copy(3);
+      const id4 = copy(4);
+      const ours = [id, id2, id3, id4].join();
+      // pages of the site's own with a slider would be turned too: not on a site the test does not own
+      const foreign = Number(sql(`SELECT COUNT(*) FROM #__gridbox_pages WHERE style LIKE '%content-slider%' AND page_category <> 'trashed' AND id NOT IN (${ours})`)[0][0]);
+      if (foreign) throw new Error(foreign + ' other pages of the site have a Content Slider: "Turn all" would change them');
+      const keep = Number(sql(`SELECT COALESCE(MAX(id), 0) FROM #__gridbox_pages_versions`)[0][0]);
+      const v4 = Number(sql(`SELECT COUNT(*) FROM #__gridbox_pages_versions WHERE page_id = ${id4}`)[0][0]);
+      const page4 = sql(`SELECT params, style FROM #__gridbox_pages WHERE id = ${id4}`)[0];
+      sql(`DELETE FROM #__mertools_locks WHERE lock_key = 'page:${id}'`); // left by the editor opened above
+      sql(`INSERT INTO #__mertools_locks (lock_key, page_id, user_id, user_name, tab, since, seen, active)
+        VALUES ('page:${id3}', ${id3}, ${mid}, 'MerTools slider test', 'mt-test', UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())`);
+      const allow4 = denyEdit(id4);
+      let all;
+      try {
+        await manager.goto(ADMIN + 'index.php?option=com_mertools', { waitUntil: 'load' });
+        await Promise.all([manager.waitForNavigation(), manager.click('.mt-sliders > form button')]);
+        all = await manager.evaluate(() => [...document.querySelectorAll('joomla-alert, .alert-message')].map((a) => a.textContent.replace(/\s+/g, ' ').trim()).join(' | '));
+      } finally {
+        allow4();
+        sql(`DELETE FROM #__mertools_locks WHERE lock_key = 'page:${id3}'`);
+      }
+      await manager.context().close();
+      const [p4, s4] = sql(`SELECT params, style FROM #__gridbox_pages WHERE id = ${id4}`)[0];
+      const has = (pid) => sql(`SELECT style LIKE '%"type":"content-carousel"%' AND style NOT LIKE '%content-slider%' FROM #__gridbox_pages WHERE id = ${pid}`)[0][0] === 1;
+      check('"Turn all" by an Administrator: both pages turned, the one open in the editor and the one refused left', has(id) && has(id2) && !has(id3) && !has(id4)
+        && /Pages changed: 2, sliders turned into Content Carousels: 2/.test(all) && /Pages left as they were: 2/.test(all), all);
+      check('…the refused page untouched, no version of it', p4 === page4[0] && s4 === page4[1]
+        && Number(sql(`SELECT COUNT(*) FROM #__gridbox_pages_versions WHERE page_id = ${id4}`)[0][0]) === v4);
+      const left = await cpanel();
+      check('…only the pages left still listed', left !== null && left.items.join() === ['Page: ' + TITLE + ' 3', 'Page: ' + TITLE + ' 4'].join(), JSON.stringify(left && left.items));
+      sql(`DELETE FROM #__gridbox_pages_versions WHERE id > ${keep} AND page_id IN (${ours})`);
+      sql(`DELETE FROM #__gridbox_pages WHERE id IN (${id2}, ${id3}, ${id4})`);
+      sql(`UPDATE #__gridbox_pages SET params = ${q(before[0])}, style = ${q(before[1])} WHERE id = ${id}`);
       const ed2 = await editor(await login('light'), id);
       await ed2.click('.gridbox-save');
       for (let i = 0; i < 50 && sql(`SELECT style LIKE '%content-slider%' FROM #__gridbox_pages WHERE id = ${id}`)[0][0]; i++) await ed2.waitForTimeout(200);
@@ -267,8 +314,8 @@ run(async ({ login, editor }) => {
     await dark.context().close();
   } finally {
     sql(`UPDATE #__extensions SET params = ${q(params)} WHERE ${PLUGIN}`);
-    sql(`DELETE FROM #__gridbox_pages_versions WHERE page_id IN (SELECT id FROM #__gridbox_pages WHERE title = ${q(TITLE)})`);
-    sql(`DELETE FROM #__gridbox_pages WHERE title = ${q(TITLE)}`);
+    sql(`DELETE FROM #__gridbox_pages_versions WHERE page_id IN (SELECT id FROM #__gridbox_pages WHERE title LIKE ${q(TITLE + '%')})`);
+    sql(`DELETE FROM #__gridbox_pages WHERE title LIKE ${q(TITLE + '%')}`);
     if (added) sql("DELETE FROM #__gridbox_plugins WHERE title = 'ba-content-slider'");
     if (sql(`SELECT COUNT(*) FROM #__users WHERE username = '${MANAGER}'`)[0][0]) {
       try { sql(`DELETE FROM #__mertools_locks WHERE user_id = (SELECT id FROM #__users WHERE username = '${MANAGER}')`); } catch (e) { /* no lock table */ }

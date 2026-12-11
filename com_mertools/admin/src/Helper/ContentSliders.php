@@ -108,6 +108,16 @@ final class ContentSliders
      * @return array{done: list<string>, lost: array<string, list<string>>, failed: list<string>, version: string}|string
      *         the result, or the language key of why nothing was done
      */
+    /** every page (not in the trash) with a slider, past the list's 50 too */
+    public static function pageIds(): array
+    {
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+
+        return array_map('intval', $db->setQuery($db->createQuery()->select($db->quoteName('id'))->from($db->quoteName('#__gridbox_pages'))
+            ->where($db->quoteName('style') . ' LIKE ' . $db->quote('%' . self::NEEDLE . '%'))
+            ->where($db->quoteName('page_category') . ' <> ' . $db->quote('trashed'))->order($db->quoteName('id')))->loadColumn());
+    }
+
     public static function convertPage(int $id, int $lockIdle): array|string
     {
         $db  = Factory::getContainer()->get(DatabaseInterface::class);

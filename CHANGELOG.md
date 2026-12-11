@@ -2,6 +2,12 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 2.0.2 — 2026-12-11
+
+### 🎞️ Every Content Slider turned at once <!-- addition -->
+
+With Gridbox 3 the control panel's list of Content Sliders has a button *Turn all into Content Carousel* above it: it changes the sliders of every page that has them into Content Carousels in one go, also the pages past the 50 of the list. Each page is checked as with its own button: it must be yours to edit in Gridbox, it must not be open in Gridbox's editor, and each page as it was is kept first in Gridbox's own *Versions* of the page. One message says how many pages and sliders were changed and how many pages were left as they were; those stay on the list, and their own button tells why.
+
 ## 2.0.1 — 2026-12-10
 
 ### 🎞️ Content Slider: a warning, what its slides hold, and Content Carousel in its place <!-- addition -->
