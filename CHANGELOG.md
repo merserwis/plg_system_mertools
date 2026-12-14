@@ -2,6 +2,12 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 2.0.5 — 2026-12-14
+
+### 📱 The editor's phone and tablet views right at any zoom
+
+Gridbox's editor shows a device as a preview exactly as wide as the device's breakpoint, for example 435 px for a phone held upright. With the browser zoomed out or in (90 %, 110 %…) or the screen scaled by the system (125 %), that width can fall between two of the screen's pixels, and the browser then makes the preview a fraction wider. The device's own rules (*up to 435 px*) then did not apply in it: the editor showed the page as on the next, wider device, for example the phone held sideways, and the changes made for this device, such as margins, padding or text, did not show while editing, though the site showed them on a phone. MerTools now keeps the preview of each device a whole number of the screen's pixels wide, just under the breakpoint, also when the zoom changes while the editor is open. Gridbox 2 and Gridbox 3, whether or not *Settings kept per device marked* is on.
+
 ## 2.0.4 — 2026-12-11
 
 ### 🔤 Gridbox 2's Google fonts in Gridbox 3's editor

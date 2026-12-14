@@ -73,14 +73,16 @@ final class EditorSave extends Feature
     }
 
     /**
-     * The settings Gridbox keeps per device marked so in its editor (mertools-devices.js): a mark beside
-     * their names, blue with the devices that have a value of their own.
+     * The devices of the Gridbox editor (mertools-devices.js): the preview of a device kept a whole number
+     * of the screen's pixels wide, so that the device's own rules apply in it at any zoom; and, with the
+     * setting, the settings Gridbox keeps per device marked: a mark beside their names, blue with the
+     * devices that have a value of their own.
      */
     public function devicesScript(): void
     {
         $app   = $this->plugin->app();
         $input = $app->getInput();
-        if (!(int) $this->plugin->params->get('editor_devices', 1) || $input->getCmd('option') !== 'com_gridbox' || $input->getCmd('view') !== 'editor') {
+        if ($input->getCmd('option') !== 'com_gridbox' || $input->getCmd('view') !== 'editor') {
             return;
         }
         $user = $app->getIdentity();
@@ -88,7 +90,10 @@ final class EditorSave extends Feature
             return;
         }
         $this->plugin->loadLanguage();
-        $this->plugin->editorScript('devices', ['texts' => ['PER' => Text::_('PLG_SYSTEM_MERTOOLS_EDITOR_DEVICES_PER'), 'OWN' => Text::_('PLG_SYSTEM_MERTOOLS_EDITOR_DEVICES_OWN')]]);
+        $this->plugin->editorScript('devices', [
+            'marks' => (bool) (int) $this->plugin->params->get('editor_devices', 1),
+            'texts' => ['PER' => Text::_('PLG_SYSTEM_MERTOOLS_EDITOR_DEVICES_PER'), 'OWN' => Text::_('PLG_SYSTEM_MERTOOLS_EDITOR_DEVICES_OWN')],
+        ]);
     }
 
     /**

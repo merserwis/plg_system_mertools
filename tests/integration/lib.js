@@ -30,15 +30,15 @@ const sql = (query) => {
   return JSON.parse(out.stdout);
 };
 
-/** runs body(t) with a temporary Super User (t.login(scheme) gives a logged-in page), removed afterwards */
-const run = async (body) => {
+/** runs body(t) with a temporary Super User (t.login(scheme) gives a logged-in page), removed afterwards; opts.args: Chrome's own, opts.context: the logged-in page's own */
+const run = async (body, opts = {}) => {
   const user = 'mtit' + crypto.randomBytes(3).toString('hex');
   const pass = crypto.randomBytes(12).toString('hex');
   cli('user:add', '--username=' + user, '--name=MerTools test', '--password=' + pass, '--email=' + user + '@example.invalid', '--usergroup=Super Users');
   const uid = Number(sql(`SELECT id FROM #__users WHERE username = '${user}'`)[0][0]);
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: opts.args || [] });
   const login = async (scheme = 'light') => {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme, acceptDownloads: true });
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme, acceptDownloads: true, ...opts.context });
     await ctx.addCookies([{ name: 'userColorScheme', value: scheme, url: URL_ }]);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => check('no script error on ' + page.url(), false, e.message));

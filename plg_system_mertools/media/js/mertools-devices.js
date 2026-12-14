@@ -8,6 +8,8 @@
  * Gridbox's own rules: a setting is per device when its group is in the settings of the computer
  * (app.setValue writes it to app.edit[app.view]); a device without a value of its own takes it from the
  * one before it (computer → laptop → tablets → phones, app.getValue). Nothing is changed or saved.
+ *
+ * Also, whatever the setting: the preview of a device fitted to a whole number of the screen's pixels.
  */
 (() => {
   'use strict';
@@ -15,6 +17,41 @@
   if (!node) return;
   let cfg;
   try { cfg = JSON.parse(node.textContent); } catch (e) { return; }
+
+  // Gridbox makes the preview of a device exactly as wide as the device (435px). At a zoom or a scale of the
+  // screen where that is no whole number of the screen's pixels (435px at 90%: 391.5) Chrome widens the frame
+  // a little: the device's own @media (max-width: 435px) no longer applied in it, the editor showed the next
+  // device and the changes made for this one did not show. Narrowed to the whole pixel below.
+  const frame = document.querySelector('iframe.editor-iframe');
+  if (frame) {
+    let want = '';
+    let mine = '';
+    const fit = () => {
+      if (frame.style.width !== mine) want = frame.style.width;
+      const px = /^(\d+(?:\.\d+)?)px$/.exec(want);
+      const dpr = window.devicePixelRatio || 1;
+      const dev = px ? px[1] * dpr : 0;
+      let width = want;
+      if (px && Math.abs(dev - Math.round(dev)) > 0.01) {
+        const narrow = Math.floor(dev) / dpr;
+        // never down to the next smaller device's width, whose rules would then apply
+        const smaller = [...document.querySelectorAll('.responsive-context-menu > span[data-width]')]
+          .filter((s) => !s.dataset.width.includes('%')).map((s) => parseFloat(s.dataset.width)).filter((w) => w < px[1]);
+        if (!smaller.some((w) => narrow <= w)) width = narrow + 'px';
+      }
+      if (frame.style.width !== width) frame.style.width = width;
+      // as the browser keeps it (434.444px, not 434.4444…): the observer then knows its own change from Gridbox's
+      mine = frame.style.width;
+    };
+    new MutationObserver(fit).observe(frame, { attributes: true, attributeFilter: ['style'] });
+    // the zoom changed (the screen's pixels per CSS pixel): the same device fitted again
+    const watch = () => window.matchMedia('(resolution: ' + (window.devicePixelRatio || 1) + 'dppx)')
+      .addEventListener('change', () => { fit(); watch(); }, { once: true });
+    watch();
+    fit();
+  }
+
+  if (!cfg.marks) return;
   const T = cfg.texts || {};
   const app = window.app;
   if (!app) return;
