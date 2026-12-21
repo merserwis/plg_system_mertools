@@ -102,7 +102,7 @@ use Merserwis\Plugin\System\MerTools\Tool\UrlNormalizer;
 
 final class MerTools extends CMSPlugin implements SubscriberInterface
 {
-    public const VERSION = '2.0.5';
+    public const VERSION = '2.0.6';
 
     /** the language file (60 KB) is loaded only where texts are needed, not on every page view */
     protected $autoloadLanguage = false;
@@ -295,6 +295,7 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
             }
             $this->locks()->editLock();
             $this->soft(fn () => $this->iconPacks()->endpoint());
+            $this->soft(fn () => $this->editorImport()->layoutEndpoint());
             $this->soft(fn () => $this->fontLibrary()->sync());
             $this->soft(fn () => $this->gridboxStyles()->watch());
             $this->soft(fn () => $this->shop()->foldEndpoint());

@@ -739,7 +739,7 @@ final class Speedup
     }
 
     /** $fn on the page outside <script>, <style> and <textarea>: a frame written in a script's string stays as it is */
-    private static function outsideCode(string $html, callable $fn): string
+    public static function outsideCode(string $html, callable $fn): string
     {
         $parts = preg_split('#(<(script|style|textarea)\b[^>]*>.*?</\2\s*>)#is', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
         if (!\is_array($parts)) {

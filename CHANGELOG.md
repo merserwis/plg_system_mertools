@@ -2,6 +2,16 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 2.0.6 — 2026-12-21
+
+### 🧱 A page's layout to another Gridbox site, as it looks <!-- addition -->
+
+The editor's left bar (and, in a blog post, the bar next to *Advanced Editor*) has two more buttons beside the Markdown ones. **Export the layout** saves the page's sections as a `.gridbox-layout.json` file: rows and columns with their widths, every element with its settings (colours, fonts, spacing, buttons, icons, backgrounds, animations) and the pictures of the site it shows. **Import a layout** puts such a file into the page or post open in the editor of another site with MerTools, after its own sections, the way Gridbox puts a block of its library: with new ids, one step of the editor's history (*Undo* takes the whole import back), nothing saved until *Save*. A file holding scripts or HTML that would run in the editor at once is imported only after a warning is confirmed. A new page or post with nothing in it gets the layout in place of its empty section. The pictures are written under `images/` at the paths they had; a different file already at that path is kept and the picture written next to it (`-1`); only pictures are written, no SVG, and only under `images/`. Modules Gridbox keeps outside the sections while editing (fixed in position, *Scroll to top*, the reading progress bar) and the window of an *Overlay Section* go with the layout. Whoever may edit the page in Gridbox's editor may import into it (also with *Edit Own*). The post stays in its own blog and category and keeps the theme of the site it is on, so what comes from the theme (its colours and fonts by name, the header and footer) is that site's. Gridbox's own *Export* of a page carries a post as a page outside its blog, adds a copy of the source site's theme and leaves the pictures behind. Gridbox 2 to Gridbox 2 and Gridbox 3 to Gridbox 3.
+
+### 🏷️ No empty headings under images <!-- fix -->
+
+Gridbox writes the caption of every Image element as a heading (`<h3 class="ba-caption-title">`, the level chosen in the editor), also when the image has no title, so pages and posts had empty headings that audits and search engines count. MerTools now writes an empty caption title as a `<div>` with the same class: the page looks and works as before. A caption with a title stays a heading.
+
 ## 2.0.5 — 2026-12-14
 
 ### 📱 The editor's phone and tablet views right at any zoom

@@ -919,6 +919,7 @@
   let busy = null;
   const overlay = () => {
     const div = document.createElement('div');
+    div.className = 'mt-md-busy';
     div.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(255,255,255,.6);display:flex;align-items:center;justify-content:center;'
       + 'font:500 15px Roboto,Arial,sans-serif;color:#333';
     document.body.append(div);
@@ -1529,6 +1530,222 @@
     notice(say(cfg.texts.exported, name, fields, headlines, texts) + (skipped ? ' ' + say(cfg.texts.skipped, skipped) : ''));
   };
 
+  // ---------------------------------------------------------------- a layout, as it looks, to another Gridbox site
+
+  // a picture of this site in the layout: "images/…" (also "/images/…"), not an address of another site
+  // (a name may have spaces and brackets: "images/nowe logo (1).png"; the shortest path to a picture's extension)
+  const LAYOUT_IMG = /(?:^|(?<=[^\w./-]))\/?(images\/[^"'\n<>?#\\]+?\.(?:jpe?g|png|gif|webp|avif))(?=["'\s()<>?#&;,\\]|$)/gi;
+  // what runs in the editor as it is put in: a script, an on…= attribute, a javascript: address
+  const ACTIVE = /<script\b|<iframe\b|\son[a-z]+\s*=|javascript:/i;
+  const editorPage = () => { const q = new URLSearchParams(window.location.search); return { id: q.get('id') || '0', edit_type: q.get('edit_type') || '' }; };
+  const layoutName = () => {
+    const alias = (pageField('alias') || { get: () => '' }).get();
+    return (alias || 'gridbox-' + (new URLSearchParams(window.location.search).get('id') || 'page')).replace(/[^\p{L}\p{N}._-]+/gu, '-');
+  };
+  const sectionsOf = (doc) => {
+    const root = doc.getElementById('ba-edit-section');
+    return root ? [...root.children].filter((el) => el.querySelector(':scope > .ba-section')) : [];
+  };
+  const base64 = (blob) => new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).replace(/^[^,]*,/, ''));
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+
+  // the sections of the page as Gridbox keeps a block of its library ({html, items}, as its "Add to library" makes
+  // it), with the pictures of this site they show
+  const exportLayout = async () => {
+    const w = app.editor;
+    if (!w || !w.document || !w.app || !w.app.items) { notice(cfg.texts.fail, true); return; }
+    const items = {};
+    let html = '';
+    // what Gridbox keeps outside the sections while editing and puts back into its column when it saves (gridboxSave.js):
+    // modules in a fixed position, a hotspot, "scroll to top", the reading progress bar
+    const root = w.document.getElementById('ba-edit-section');
+    const outside = [...w.document.querySelectorAll('body > .ba-item, body > .ba-hotspot, .ba-item-scroll-to-top, .ba-item-reading-progress-bar')]
+      .filter((el) => !root.contains(el) && w.app.items[el.id] && w.app.items[el.id].parent);
+    sectionsOf(w.document).forEach((wrapper) => {
+      const copy = wrapper.cloneNode(true);
+      outside.forEach((el) => {
+        const col = copy.querySelector('#' + CSS.escape(w.app.items[el.id].parent));
+        if (!col || copy.querySelector('#' + CSS.escape(el.id))) return;
+        const empty = col.querySelector(':scope > .empty-item');
+        const c = el.cloneNode(true);
+        c.classList.remove('visible-scroll-to-top');
+        if (empty) empty.before(c); else col.append(c);
+      });
+      // an Overlay Section's window: Gridbox 3 keeps it on the page's body (.ba-modal-backdrop), Gridbox 2 elsewhere
+      copy.querySelectorAll('.ba-item-overlay-section[data-overlay]').forEach((button) => {
+        if (button.querySelector('.ba-modal-backdrop, .ba-overlay-section-backdrop')) return;
+        const sel = '[data-id="' + CSS.escape(button.dataset.overlay) + '"]';
+        const overlay = w.document.querySelector('.ba-modal-backdrop' + sel + ', .ba-overlay-section-backdrop' + sel);
+        if (overlay) { const c = overlay.cloneNode(true); c.classList.remove('ba-modal-visible'); button.append(c); }
+      });
+      // a menu's panels back in the menu: Gridbox 2 .tabs-content-wrapper, Gridbox 3 the item's .ba-wrapper
+      copy.querySelectorAll('.ba-menu-wrapper .tabs-content-wrapper, .ba-item-main-menu > .ba-menu-wrapper > .main-menu > .integration-wrapper > ul > li > .ba-wrapper')
+        .forEach((t) => t.closest('.ba-menu-wrapper').append(t));
+      copy.querySelectorAll('.page-structure-item-active, .active-item').forEach((el) => el.classList.remove('page-structure-item-active', 'active-item'));
+      copy.querySelectorAll('.ba-section, .ba-row, .ba-grid-column, .ba-item').forEach((el) => {
+        if (!w.app.items[el.id]) return;
+        items[el.id] = JSON.parse(JSON.stringify(w.app.items[el.id]));
+        // what Gridbox's library does to a module it keeps (a map emptied, a form as its [forms ID=…])
+        if (el.classList.contains('ba-item') && typeof window.prepareItem === 'function') {
+          try { window.prepareItem(el, items[el.id]); } catch (e) { /* kept as it is */ }
+        }
+      });
+      html += copy.outerHTML;
+    });
+    if (!html) { notice(cfg.texts.layoutEmpty, true); return; }
+    busy = overlay();
+    const images = {};
+    let missed = 0;
+    try {
+      const paths = new Set([...(html + JSON.stringify(items)).matchAll(LAYOUT_IMG)].map((m) => m[1]));
+      let n = 0;
+      for (const path of paths) {
+        busy.textContent = say(cfg.texts.working, ++n, paths.size);
+        try {
+          const r = await fetch(cfg.layout.root + path, { credentials: 'same-origin' });
+          // (a missing file can be answered by the site's page of an error, 200 and HTML)
+          if (!r.ok || !/^image\//i.test(r.headers.get('content-type') || '')) throw new Error(r.status);
+          images[path] = await base64(await r.blob());
+        } catch (e) { missed++; }
+      }
+    } finally {
+      busy.remove();
+      busy = null;
+    }
+    const doc = { mertools: 'gridbox-layout', version: 1, site: window.location.host, title: (pageField('title') || { get: () => '' }).get(), html, items, images };
+    const name = layoutName() + '.gridbox-layout.json';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    notice(say(cfg.texts.layoutSaved, name, sectionsOf(w.document).length, Object.keys(images).length) + (missed ? ' ' + say(cfg.texts.layoutImages, missed) : ''));
+  };
+
+  const post = async (action, data) => {
+    const body = new FormData();
+    Object.entries(editorPage()).forEach(([k, v]) => body.append(k, v));
+    Object.entries(data).forEach(([k, v]) => body.append(k, v));
+    body.append(cfg.layout.token, '1');
+    const r = await fetch(cfg.layout.url + '?mertools_layout=' + action, { method: 'POST', body, credentials: 'same-origin' });
+    const json = await r.json();
+    if (!r.ok || !json.ok) throw new Error(action);
+    return json;
+  };
+
+  // the file's sections after those of the page, put in by Gridbox as a block of its library: its own new ids, its
+  // modules started, a step of its history; the pictures first written on this site
+  const importLayout = async (file) => {
+    const w = app.editor;
+    if (busy || !w || !w.document || !w.app || typeof w.app.checkModule !== 'function') { notice(cfg.texts.fail, true); return; }
+    let doc;
+    try { doc = JSON.parse(await file.text()); } catch (e) { doc = null; }
+    if (!doc || doc.mertools !== 'gridbox-layout' || typeof doc.html !== 'string' || !doc.html || !doc.items || typeof doc.items !== 'object') {
+      notice(cfg.texts.layoutBad, true);
+      return;
+    }
+    let html = doc.html;
+    let items = JSON.stringify(doc.items);
+    // a file from somebody else can hold what runs at once in the editor, with the rights of whoever imports it
+    if ((ACTIVE.test(html) || ACTIVE.test(items)) && !window.confirm(say(cfg.texts.layoutActive, String(doc.site || '?')).replace(/\\n/g, '\n'))) return;
+    busy = overlay();
+    let missed = 0;
+    let row = null;
+    // the history as it was: Gridbox 3 starts its history again with each block of the library (checkUserLevel calls
+    // addHistory('init')), so the import's own step is put after this
+    const kept = Array.isArray(app.history) ? app.history.slice(0, app.hIndex) : null;
+    try {
+      const pics = Object.entries(doc.images && typeof doc.images === 'object' ? doc.images : {});
+      const moved = new Map();
+      let n = 0;
+      for (const [path, data] of pics) {
+        busy.textContent = say(cfg.texts.working, ++n, pics.length);
+        try {
+          const there = (await post('image', { path, data })).path;
+          if (there !== path) moved.set(path, there);
+        } catch (e) { missed++; }
+      }
+      // all the paths at once, the longest first: a.png moved to a-1.png is not taken again for the file's own a-1.png
+      if (moved.size) {
+        const any = new RegExp([...moved.keys()].sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
+        html = html.replace(any, (m) => moved.get(m));
+        items = items.replace(any, (m) => JSON.stringify(moved.get(m)).slice(1, -1));
+      }
+      // Gridbox puts each section of a block right after the place it is given: the last one first
+      const tpl = w.document.createElement('template');
+      tpl.innerHTML = html;
+      const wrappers = [...tpl.content.children];
+      html = wrappers.reverse().map((el) => el.outerHTML).join('');
+      row = await post('section', { html, items });
+      const id = row.id;
+      const root = w.document.getElementById('ba-edit-section');
+      // a new page or post as Gridbox makes it (one section of one column, nothing in it or its "click here and start
+      // typing"): replaced by the layout once it is in; a section with anything of its own is kept
+      const before = sectionsOf(w.document);
+      const blank = before.length === 1 && before[0].querySelectorAll('.ba-row').length <= 1 && before[0].querySelectorAll('.ba-grid-column').length <= 1
+        && [...before[0].querySelectorAll('.ba-item')].every((m) => m.classList.contains('ba-item-text') && emptyText(m)) ? before[0] : null;
+      const last = before[before.length - 1];
+      // as Gridbox's library does first: the module that gives a block's modules their new ids (nothing copied now)
+      w.app.copyAction = null;
+      w.app.edit = null;
+      w.app.checkModule('copyItem');
+      await until(() => typeof w.duplicateObject === 'function', 15000);
+      // Gridbox 2.20 reads the block's answer as msg.responseText, its app.fetch gives the text (Gridbox 3 the text):
+      // for this request an answer that is both
+      const fetch0 = w.app.fetch;
+      w.app.fetch = async function (url, ...rest) {
+        const text = await fetch0.call(this, url, ...rest);
+        if (!/task=editor\.getLibrary/.test(String(url)) || typeof text !== 'string') return text;
+        const both = new String(text); // eslint-disable-line no-new-wrappers
+        both.responseText = text;
+        return both;
+      };
+      try {
+        w.app.checkModule('setLibraryItem', { data: last || root, selector: { id, type: 'section', next: !!last } });
+        await until(() => sectionsOf(w.document).length >= before.length + wrappers.length, 30000);
+      } finally {
+        w.app.fetch = fetch0;
+      }
+      if (blank) {
+        blank.querySelectorAll('.ba-section, .ba-row, .ba-grid-column, .ba-item').forEach((x) => { delete w.app.items[x.id]; });
+        blank.remove();
+      }
+      // Gridbox makes a step of its history for each section, some once their modules have started: the import is one
+      // step, made when no more come
+      for (let seen = app.hIndex, still = 0, waited = 0; still < 8 && waited < 50; waited++) {
+        await sleep(100);
+        if (app.hIndex === seen) still++; else { seen = app.hIndex; still = 0; }
+      }
+      if (kept) { app.history = kept; app.hIndex = kept.length; app.addHistory(); }
+      notice(say(cfg.texts.layoutDone, wrappers.length, pics.length - missed) + (missed ? ' ' + say(cfg.texts.layoutImages, missed) : ''));
+    } catch (e) {
+      notice(cfg.texts.fail, true);
+    } finally {
+      if (row) post('drop', { row: row.id, title: row.title }).catch(() => {});
+      busy.remove();
+      busy = null;
+    }
+  };
+
+  const layoutInput = document.createElement('input');
+  layoutInput.type = 'file';
+  layoutInput.accept = '.json,application/json';
+  layoutInput.style.display = 'none';
+  document.body.append(layoutInput);
+  layoutInput.addEventListener('change', () => {
+    const file = layoutInput.files && layoutInput.files[0];
+    layoutInput.value = '';
+    if (file) importLayout(file);
+  });
+  const layoutOpen = (e) => { e.preventDefault(); e.stopPropagation(); if (!busy) layoutInput.click(); };
+  const layoutSave = (e) => { e.preventDefault(); e.stopPropagation(); if (!busy) exportLayout(); };
+
   input.addEventListener('change', () => {
     const file = input.files && input.files[0];
     input.value = '';
@@ -1567,7 +1784,21 @@
         x.setAttribute('aria-label', cfg.texts.export);
         x.innerHTML = '<i class="zmdi zmdi-download"></i><span>MD</span>';
         x.addEventListener('click', save);
-        bar.prepend(b, x);
+        const li = doc.createElement('button');
+        li.type = 'button';
+        li.className = 'mt-md-import mt-layout-import';
+        li.title = cfg.texts.layoutImport;
+        li.setAttribute('aria-label', cfg.texts.layoutImport);
+        li.innerHTML = '<i class="zmdi zmdi-view-quilt"></i><span>+</span>';
+        li.addEventListener('click', layoutOpen);
+        const lx = doc.createElement('button');
+        lx.type = 'button';
+        lx.className = 'mt-md-import mt-layout-export';
+        lx.title = cfg.texts.layoutExport;
+        lx.setAttribute('aria-label', cfg.texts.layoutExport);
+        lx.innerHTML = '<i class="zmdi zmdi-view-quilt"></i><i class="zmdi zmdi-download"></i>';
+        lx.addEventListener('click', layoutSave);
+        bar.prepend(b, x, li, lx);
       }
     } catch (e) {
       // the editor is not there yet
@@ -1592,8 +1823,19 @@
       out.querySelector('.ba-tooltip').textContent = cfg.texts.export;
       out.querySelector('a').addEventListener('click', save);
       // with the icons that add content (Library ends their group with a line)
+      const side = (cls, icon, text, click) => {
+        const el = document.createElement('span');
+        el.className = 'mt-md-import-side ' + cls;
+        el.innerHTML = '<a href="#" role="button"><span class="zmdi ' + icon + '"></span></a><span class="ba-tooltip ba-right"></span>';
+        el.querySelector('a').setAttribute('aria-label', text);
+        el.querySelector('.ba-tooltip').textContent = text;
+        el.querySelector('a').addEventListener('click', click);
+        return el;
+      };
+      const li = side('mt-layout-import-side', 'zmdi-view-quilt', cfg.texts.layoutImport, layoutOpen);
+      const lx = side('mt-layout-export-side', 'zmdi-archive', cfg.texts.layoutExport, layoutSave);
       const library = icons.querySelector('.add-library-block');
-      if (library) library.before(span, out); else icons.append(span, out);
+      if (library) library.before(span, out, li, lx); else icons.append(span, out, li, lx);
     }
   };
   setInterval(button, 1000);

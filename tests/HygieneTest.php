@@ -2,6 +2,7 @@
 
 define('_JEXEC', 1);
 require __DIR__ . '/../plg_system_mertools/src/Tool/PageCache.php';
+require __DIR__ . '/../plg_system_mertools/src/Tool/Speedup.php';
 require __DIR__ . '/../plg_system_mertools/src/Tool/Hygiene.php';
 
 use Merserwis\Plugin\System\MerTools\Tool\Hygiene;
@@ -59,6 +60,12 @@ $check('csp: none before: only ours', Hygiene::withPolicy([], Hygiene::CSP_DEFAU
 $check('csp: the site\'s stricter one kept first', Hygiene::withPolicy([$strict], Hygiene::CSP_DEFAULT), $strict . ', ' . Hygiene::CSP_DEFAULT);
 $check('csp: ours not added twice (also from header())', Hygiene::withPolicy([$strict . ', ' . Hygiene::CSP_DEFAULT, Hygiene::CSP_DEFAULT], Hygiene::CSP_DEFAULT), $strict . ', ' . Hygiene::CSP_DEFAULT);
 $check('csp: two of the site\'s, spaces tidied', Hygiene::withPolicy(["a 'self' ", ' b  x'], 'c'), "a 'self', b x, c");
+
+$check('captions: empty title a div', Hygiene::emptyCaptions('<h3 class="ba-caption-title empty-content"></h3><h3 class="ba-caption-title "> </h3>'), '<div class="ba-caption-title empty-content"></div><div class="ba-caption-title "> </div>');
+$check('captions: any level, class anywhere', Hygiene::emptyCaptions('<h5 class="ba-caption-title"></h5><h2 class="x ba-caption-title"></h2>'), '<div class="ba-caption-title"></div><div class="x ba-caption-title"></div>');
+$check('captions: a similar class kept', Hygiene::emptyCaptions('<h3 class="ba-caption-title-alt"></h3>'), '<h3 class="ba-caption-title-alt"></h3>');
+$check('captions: textarea and script kept', Hygiene::emptyCaptions('<textarea><h3 class="ba-caption-title"></h3></textarea><script>x=\'<h3 class="ba-caption-title"></h3>\'</script>'), '<textarea><h3 class="ba-caption-title"></h3></textarea><script>x=\'<h3 class="ba-caption-title"></h3>\'</script>');
+$check('captions: a title kept', Hygiene::emptyCaptions('<h3 class="ba-caption-title">Opis</h3>'), '<h3 class="ba-caption-title">Opis</h3>');
 
 echo $fail ? "$fail FAILED\n" : "ALL PASS\n";
 exit($fail ? 1 : 0);

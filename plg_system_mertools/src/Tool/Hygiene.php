@@ -15,6 +15,24 @@ final class Hygiene
     public const CSP_DEFAULT = "upgrade-insecure-requests; object-src 'none'; base-uri 'self'";
 
     /**
+     * An image's empty caption title as a <div>: Gridbox writes <h3 class="ba-caption-title"></h3> (or h5…) under every image,
+     * also without a title, and search engines and audits count each as an empty heading. The class stays for its CSS.
+     */
+    public static function emptyCaptions(string $html): string
+    {
+        if (!str_contains($html, 'ba-caption-title')) {
+            return $html;
+        }
+
+        // any level (the editor offers h1–h6), not inside a script or a form's textarea
+        return Speedup::outsideCode($html, fn (string $part): string => (string) preg_replace_callback(
+            '#<(h[1-6])(\s+class="([^"]*)")>(\s*)</\1>#i',
+            fn (array $m): string => preg_match('#(?:^|\s)ba-caption-title(?:\s|$)#', $m[3]) ? '<div' . $m[2] . '>' . $m[4] . '</div>' : $m[0],
+            $part
+        ));
+    }
+
+    /**
      * og:url and twitter:url without the campaign tags (?srsltid=, ?utm_*, ?gclid…). A page the cache kept for a
      * visitor who came with such a tag is served to all the others, so the tag would stay in the page for good.
      */

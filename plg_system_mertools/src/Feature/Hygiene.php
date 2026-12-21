@@ -17,6 +17,7 @@ final class Hygiene extends Feature
     {
         $params = $this->plugin->params;
         try {
+            $html = HygieneTool::emptyCaptions($html);
             if ((int) $params->get('hygiene_og_url', 1)) {
                 $html = HygieneTool::cleanUrls($html);
             }

@@ -17,12 +17,17 @@ use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 use Merserwis\Plugin\System\MerTools\Extension\MerTools;
+use Merserwis\Plugin\System\MerTools\Tool\LayoutImages;
 
 final class EditorImport extends Feature
 {
+    /** the title of the library's row a layout passes through on its way into the editor (taken out after) */
+    private const LAYOUT_ROW = 'MerTools import ';
+
     public function enabled(): bool
     {
         return (bool) (int) $this->plugin->params->get('blog_md_import', 1);
@@ -42,6 +47,7 @@ final class EditorImport extends Feature
         $this->plugin->loadLanguage();
         $this->plugin->editorScript('mdimport', [
             'placeholders' => $this->placeholders(),
+            'layout'       => ['url' => Uri::root(true) . '/index.php', 'token' => Session::getFormToken(), 'root' => Uri::root(true) . '/'],
             'texts'        => [
                 'button'  => Text::_('PLG_SYSTEM_MERTOOLS_MDIMPORT_BUTTON'),
                 'side'    => Text::_('PLG_SYSTEM_MERTOOLS_MDIMPORT_SIDE'),
@@ -58,6 +64,14 @@ final class EditorImport extends Feature
                 'changed'  => Text::_('PLG_SYSTEM_MERTOOLS_MDIMPORT_CHANGED'),
                 'close'    => Text::_('PLG_SYSTEM_MERTOOLS_MDIMPORT_CLOSE'),
                 'export'   => Text::_('PLG_SYSTEM_MERTOOLS_MDEXPORT_BUTTON'),
+                'layoutExport' => Text::_('PLG_SYSTEM_MERTOOLS_LAYOUT_EXPORT'),
+                'layoutImport' => Text::_('PLG_SYSTEM_MERTOOLS_LAYOUT_IMPORT'),
+                'layoutSaved'  => Text::_('PLG_SYSTEM_MERTOOLS_LAYOUT_SAVED'),
+                'layoutDone'   => Text::_('PLG_SYSTEM_MERTOOLS_LAYOUT_DONE'),
+                'layoutBad'    => Text::_('PLG_SYSTEM_MERTOOLS_LAYOUT_BAD'),
+                'layoutImages' => Text::_('PLG_SYSTEM_MERTOOLS_LAYOUT_IMAGES'),
+                'layoutEmpty'  => Text::_('PLG_SYSTEM_MERTOOLS_LAYOUT_EMPTY'),
+                'layoutActive' => Text::_('PLG_SYSTEM_MERTOOLS_LAYOUT_ACTIVE'),
                 'exported' => Text::_('PLG_SYSTEM_MERTOOLS_MDEXPORT_DONE'),
                 'skipped'  => Text::_('PLG_SYSTEM_MERTOOLS_MDEXPORT_SKIPPED'),
                 'names'   => [
@@ -78,6 +92,62 @@ final class EditorImport extends Feature
      * made into one CSV file of Gridbox's own kind in its dialog (media/js/mertools-mdcsv.js with the parser of
      * mertools-mdimport.js); Gridbox's import creates the products. The categories of the app for the choice of one.
      */
+    /**
+     * The requests of the editor's import of a layout (POST ?mertools_layout=…, with the form token): image (a picture
+     * of the layout written under images/, its path on this site answered), section (the layout as a row of Gridbox's
+     * library, which the editor then puts in the page as it puts any block of the library: new ids, its modules
+     * started) and drop (that row taken out again).
+     */
+    public function layoutEndpoint(): void
+    {
+        $app    = $this->plugin->app();
+        $input  = $app->getInput();
+        $action = $input->getCmd('mertools_layout', '');
+        if ($action === '') {
+            return;
+        }
+        $user = $app->getIdentity();
+        // whoever the editor of that page admits (Edit, Edit Own, Edit Layouts), as EditLocks::mayEdit judges it
+        $may  = $user && !$user->guest && ($user->authorise('core.edit', 'com_gridbox')
+            || $this->plugin->locks()->mayEdit($user, $input->post->getCmd('edit_type', ''), $input->post->getInt('id', 0)));
+        if (!$this->enabled() || !$may || !Session::checkToken('request')
+            || strtoupper((string) $input->getMethod()) !== 'POST' || !\in_array($action, ['image', 'section', 'drop'], true)) {
+            $this->plugin->sendJson(['ok' => false], 403);
+        }
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        if ($action === 'image') {
+            $bytes = base64_decode((string) $input->post->get('data', '', 'raw'), true);
+            $path  = $bytes === false ? null : LayoutImages::save(JPATH_ROOT, (string) $input->post->get('path', '', 'raw'), $bytes);
+            $this->plugin->sendJson(['ok' => $path !== null, 'path' => $path]);
+        }
+        if ($action === 'drop') {
+            // the row this import made: its id and its title, which holds a random part only that answer gave
+            $title = (string) $input->post->get('title', '', 'raw');
+            if (str_starts_with($title, self::LAYOUT_ROW)) {
+                $db->setQuery($db->getQuery(true)->delete($db->quoteName('#__gridbox_library'))
+                    ->where($db->quoteName('id') . ' = ' . $input->post->getInt('row', 0))->where($db->quoteName('title') . ' = ' . $db->quote($title)))->execute();
+            }
+            $this->plugin->sendJson(['ok' => true]);
+        }
+        $html  = (string) $input->post->get('html', '', 'raw');
+        $items = json_decode((string) $input->post->get('items', '', 'raw'));
+        if ($html === '' || !\is_object($items)) {
+            $this->plugin->sendJson(['ok' => false], 400);
+        }
+        // rows of imports that never came to their end (a tab closed): taken out after an hour ("MerTools import <time> <random>")
+        $stale = $db->setQuery($db->getQuery(true)->select($db->quoteName(['id', 'title']))->from($db->quoteName('#__gridbox_library'))
+            ->where($db->quoteName('title') . ' LIKE ' . $db->quote(self::LAYOUT_ROW . '%')))->loadAssocList();
+        foreach ($stale as $old) {
+            if (preg_match('/^' . preg_quote(self::LAYOUT_ROW, '/') . '(\d+) [0-9a-f]{16}$/', $old['title'], $m) && (int) $m[1] < time() - 3600) {
+                $db->setQuery($db->getQuery(true)->delete($db->quoteName('#__gridbox_library'))->where($db->quoteName('id') . ' = ' . (int) $old['id']))->execute();
+            }
+        }
+        $row = (object) ['title' => self::LAYOUT_ROW . time() . ' ' . bin2hex(random_bytes(8)), 'image' => '', 'type' => 'section', 'global_item' => '',
+            'item' => json_encode(['html' => $html, 'items' => $items], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)];
+        $db->insertObject('#__gridbox_library', $row, 'id');
+        $this->plugin->sendJson(['ok' => true, 'id' => (int) $row->id, 'title' => $row->title]);
+    }
+
     public function csvScript(): void
     {
         $app   = $this->plugin->app();
