@@ -678,8 +678,10 @@ final class PageSpeed extends Feature
         $app->allowCache(true);
         $app->setBody($html);
         echo $app->toString((bool) $app->get('gzip'));
-        // a kept page ends the request here, onAfterRespond never comes: the warm-up has its turn now
+        // a kept page ends the request here, onAfterRespond never comes: the warm-up has its turn now, and the
+        // encryption of customers' data, which must not wait for a page that is not kept
         $this->warmUp();
+        $this->plugin->vault()->tick();
         $app->close();
     }
 

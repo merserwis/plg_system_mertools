@@ -2,6 +2,12 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 2.1.0 — 2026-12-22
+
+### 🔐 Customers' data encrypted in orders and forms <!-- addition -->
+
+A new page, *Customers' data*, encrypts what customers gave in Gridbox's orders and in the submissions of Balbooa Forms, with the files they attached. The lists, windows, exports and PDFs of Gridbox and Forms then show stars, and only the first letters of a first name and surname; order numbers, amounts, products and statuses stay as they were. The site can only encrypt: reading the data takes a password of its own, at least 20 characters long, different from every administrator account's and stored nowhere, so a copy of the database or a stolen administrator account does not give the customers away. A submission is encrypted at once, its files a few minutes later, an order once it is completed, refunded or cancelled, at the latest after 30 days (or as many as you set). *Show customers' data* and *Export customers' data* above the two lists ask for the password each time; the export is a ZIP encrypted with AES-256. Five wrong passwords shut the data for 15 minutes, and each opening is noted in Joomla's User Actions Log. A recovery key, shown once to be printed, helps when the password is forgotten. What Gridbox remembers of a customer for the next order is deleted. Off until a password is set.
+
 ## 2.0.6 — 2026-12-21
 
 ### 🧱 A page's layout to another Gridbox site, as it looks <!-- addition -->

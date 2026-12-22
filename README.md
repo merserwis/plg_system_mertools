@@ -37,6 +37,7 @@ The settings are still the parameters of the plugin, so nothing changes for the 
 | Omnibus | *Omnibus* |
 | Product badges (corner, colours, style, on the product page) | *Badges* |
 | Tidy up old carts | *Carts* |
+| Customers' data encrypted in orders and forms | *Customers' data* |
 | Gridbox lists (columns, sorting, pinned pages, editing in the list, media), dashboard range of dates, dark Gridbox panel | *Configuration → Lists in the administrator* |
 | Edit lock | *Configuration → Edit lock* |
 | Warning before closing the editor unsaved, automatic save, SEO fields filled in | *Configuration → In the editor* |
@@ -275,6 +276,19 @@ The fields of the checkout form show or hide depending on other fields, as in Ba
 
 Gridbox never removes a cart, so its cart tables only grow. **Clean and optimise** (tab *Shop*) removes the carts nobody can open any more — empty carts at once, carts with products unused for N days (default 30, at least 8, since Gridbox's cart cookie lives 7 days) — and rebuilds the tables so the database shrinks; **Check** shows what would go. Orders and their data, carts with attached files and carts in use are never touched. Can also run automatically once a day or above a cart limit (default: by hand only).
 
+### 🔐 Customers' data — encrypted in orders and forms (2.1.0)
+
+Off until you set a password on the page **Customers' data**. From then on what customers gave in Gridbox's orders and in Balbooa Forms' submissions is kept encrypted in the table `#__mertools_vault`, and the tables of Gridbox and Forms hold a mask: the first letters of a first name and surname and `*****` (`J***** K*****`), `*****` for everything else. Order numbers, dates, amounts, products, statuses and countries stay readable, so the lists, statistics and Gridbox's own exports work, only without the customers.
+
+- **The password** has at least 20 characters, is not stored and must differ from the password of every administrator account. The site keeps only a public key, with which it can encrypt but not read. The **recovery key**, shown once, opens the data when the password is forgotten: print it and keep it away from the server. Without both the data is lost for good.
+- **When:** a submission as soon as it is sent, its files after 10 minutes at the earliest (the e-mails of Forms need them); an order after the status completed, refunded or cancelled (the panel lists the shop's statuses that count), at the latest after the days of the setting *Encrypt orders after* (30, from 1 to 365), but not before the day of its booking; with it the files the customer added to a product. The rounds run every 15 minutes with the visits of the site; **Encrypt now** runs one at once.
+- **Reading:** tick rows in the list of orders or submissions and choose **Show customers' data**, or **Export customers' data** for a ZIP encrypted with AES-256 with a password of its own (Windows needs 7-Zip to open it). The password is asked for each time; five wrong ones shut the data for 15 minutes. Each opening, export and wrong password goes to Joomla's User Actions Log.
+- **Decrypting everything** keeps the key until every item is back: when an order is being saved at that moment or a folder of attachments cannot be read, the panel says how many items are left and it is tried again. A backup must hold the database and the files of the same moment.
+- **Deleted:** what Gridbox remembers of a customer for the next order (except of customers with a subscription, whose renewals are made from it), exports left in the temporary folder, and the encrypted data of an order or submission once that is deleted.
+- **After an order is encrypted** Gridbox no longer finds it by name or e-mail, the customer sees the mask in it too, and an e-mail about a new status has no address to go to. The same goes for Gridbox's delayed e-mails set to more days than that.
+- **Not covered:** orders still being handled, what a customer typed into a product's own text option, Joomla's user accounts, the IP addresses of submissions, e-mails already sent, other services the shop or forms send data to, and backups made earlier. Someone who can change the site's code can still read what customers send from then on.
+- **Off again:** *Decrypt everything and turn off* puts all data back in the clear for good. Choose it before you uninstall MerTools. The table stays after an uninstall, so nothing is lost if you forget.
+
 ### 📋 Gridbox lists — your own columns and prices edited in the list
 
 **Columns:** the button **Columns** above the lists of products, posts and pages in the Gridbox panel shows, hides and orders Gridbox's columns (the tick box and the title always stay) and adds others: sale price, minimum quantity, **product badges** and **versions/sets** (yes/no) for products, the **tags** of posts and products, publishing date and end, and the fields of the app — e.g. *Producent* with the names of its options (fields without a name and those listed in *Hidden app fields* are not offered). Each user arranges each list for themselves; the choice is kept on the server (Joomla user profile), **As in Gridbox** brings Gridbox's columns back. The page is rearranged on the server, so the list does not flicker, and Gridbox's own functions (selection, context menu, featured, sorting, drag-ordering) work as before.
@@ -505,7 +519,7 @@ English (default) and Polish. The settings follow the language of the Joomla adm
 
 - Joomla 6 (tested with Joomla 6.2)
 - Balbooa Gridbox
-- PHP 8.2+ (tested with PHP 8.5.12), with GD for the images
+- PHP 8.2+ (tested with PHP 8.5.12), with GD for the images; with sodium and zip (AES) for the encryption of customers' data
 - optional, for lighter compressed originals: `jpegoptim` and `pngquant` on the server, and PHP allowed to run them (`exec`)
 
 ## License

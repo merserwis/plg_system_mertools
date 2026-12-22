@@ -73,6 +73,7 @@ use Merserwis\Plugin\System\MerTools\Feature\PageSpeed;
 use Merserwis\Plugin\System\MerTools\Feature\Shop;
 use Merserwis\Plugin\System\MerTools\Feature\Sitemaps;
 use Merserwis\Plugin\System\MerTools\Feature\SiteSchema;
+use Merserwis\Plugin\System\MerTools\Feature\Vault;
 use Merserwis\Plugin\System\MerTools\Tool\ArticleSchema;
 use Merserwis\Plugin\System\MerTools\Tool\Badges;
 use Merserwis\Plugin\System\MerTools\Tool\BlogGrid;
@@ -102,7 +103,7 @@ use Merserwis\Plugin\System\MerTools\Tool\UrlNormalizer;
 
 final class MerTools extends CMSPlugin implements SubscriberInterface
 {
-    public const VERSION = '2.0.6';
+    public const VERSION = '2.1.0';
 
     /** the language file (60 KB) is loaded only where texts are needed, not on every page view */
     protected $autoloadLanguage = false;
@@ -299,6 +300,7 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
             $this->soft(fn () => $this->fontLibrary()->sync());
             $this->soft(fn () => $this->gridboxStyles()->watch());
             $this->soft(fn () => $this->shop()->foldEndpoint());
+            $this->soft(fn () => $this->vault()->watchForms());
         }
         if ($app->isClient('administrator') || $app->isClient('site')) {
             // before the history: it then notes the introduction as it is kept
@@ -343,6 +345,7 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
             $this->soft(fn () => $this->lists()->mediaDropScript(), true);
             $this->soft(fn () => $this->lists()->dashboardScript(), true);
             $this->soft(fn () => $this->lists()->ordersBulkScript(), true);
+            $this->soft(fn () => $this->vault()->revealScript(), true);
             $this->soft(fn () => $this->history()->historyInLists(), true);
             $this->soft(fn () => $this->apps()->appsScript(), true);
             $this->soft(fn () => $this->editorImport()->csvScript(), true);
@@ -661,6 +664,7 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
         $this->compress()->afterRespond();
         $this->speed()->warmUp();
         $this->carts()->hourly();
+        $this->vault()->tick();
     }
 
     /** An extension booted: see GridboxLists::bootGridbox(). */
@@ -732,7 +736,8 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
             'cmp_stats', 'cmp_test', 'cmp_start', 'cmp_run', 'cmp_cancel', 'cmp_list', 'cmp_restore', 'cmp_restore_all',
             'list_columns', 'list_edit', 'list_badges', 'list_pin', 'list_sort', 'orders_unread', 'orders_read_all', 'apps_list', 'apps_backup', 'apps_restore', 'apps_delete', 'apps_download',
             'nf_list', 'nf_target', 'nf_delete', 'nf_clear', 'nf_moved', 'nf_moved_delete',
-            'sm_status', 'sm_rebuild', 'sm_takeover', 'sm_undo', 'sm_compare', 'sm_why'], true)) {
+            'sm_status', 'sm_rebuild', 'sm_takeover', 'sm_undo', 'sm_compare', 'sm_why',
+            'vault_status', 'vault_setup', 'vault_confirm', 'vault_run', 'vault_password', 'vault_off', 'vault_show', 'vault_export', 'vault_file'], true)) {
             return;
         }
         $this->loadLanguage();
@@ -756,6 +761,10 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
             } catch (\Throwable $e) {
                 $this->sendJson(['success' => false, 'message' => $e->getMessage()]);
             }
+        }
+        // customers' data opened with the vault's password: whoever may edit orders or submissions
+        if (\in_array($action, ['vault_show', 'vault_export', 'vault_file'], true)) {
+            $this->vault()->handleListAction($action);
         }
         // the edit history: whoever may use Gridbox's lists
         if ($action === 'history_list') {
@@ -803,6 +812,9 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
         }
         if (str_starts_with($action, 'img_') || str_starts_with($action, 'pcache_')) {
             $this->speed()->handleAction($action);
+        }
+        if (str_starts_with($action, 'vault_')) {
+            $this->vault()->handleAction($action);
         }
         if (str_starts_with($action, 'cmp_')) {
             $this->compress()->handleAction($action);
@@ -1084,6 +1096,11 @@ final class MerTools extends CMSPlugin implements SubscriberInterface
     public function database(): Database
     {
         return $this->features[Database::class] ??= new Database($this);
+    }
+
+    public function vault(): Vault
+    {
+        return $this->features[Vault::class] ??= new Vault($this);
     }
 
     public function carts(): Carts

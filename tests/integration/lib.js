@@ -40,6 +40,7 @@ const run = async (body, opts = {}) => {
   const login = async (scheme = 'light') => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme, acceptDownloads: true, ...opts.context });
     await ctx.addCookies([{ name: 'userColorScheme', value: scheme, url: URL_ }]);
+    await ctx.route(/plugin=sendStats/i, (r) => r.fulfill({ body: '{}' })); // Joomla's question about statistics comes late and moves the page under a click
     const page = await ctx.newPage();
     page.on('pageerror', (e) => check('no script error on ' + page.url(), false, e.message));
     await page.goto(ADMIN);

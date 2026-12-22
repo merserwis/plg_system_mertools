@@ -42,6 +42,7 @@ final class Catalog
         'omnibus'  => ['group' => 'shop',    'icon' => 'tag',            'on' => ['shop_omnibus'], 'store' => true],
         'badges'   => ['group' => 'shop',    'icon' => 'star',           'on' => ['badge_on'], 'store' => true],
         'carts'    => ['group' => 'shop',    'icon' => 'cart',           'on' => ['cart_enabled'], 'store' => true],
+        'vault'    => ['group' => 'gridbox', 'icon' => 'key',            'on' => []],
         'history'  => ['group' => 'gridbox', 'icon' => 'clock',          'on' => ['history_enabled']],
         'apps'     => ['group' => 'gridbox', 'icon' => 'shield-alt',     'on' => ['apps_protect', 'apps_backup_delete', 'apps_backup_auto']],
         'database' => ['group' => 'gridbox', 'icon' => 'database',       'on' => ['db_indexes', 'intro_lt']],
