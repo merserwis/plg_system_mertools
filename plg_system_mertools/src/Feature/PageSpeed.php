@@ -898,6 +898,16 @@ final class PageSpeed extends Feature
         }
     }
 
+    /** The page inside Gridbox's editor: its background videos fill their sections as on the site. */
+    public function editorVideoCover(): void
+    {
+        $app   = $this->plugin->app();
+        $input = $app->getInput();
+        if ($input->getCmd('option') === 'com_gridbox' && $input->getCmd('view') === 'gridbox' && (int) $this->plugin->params->get('speed_video_cover', 1)) {
+            $app->setBody(Speedup::videoCover((string) $app->getBody(), (string) $app->get('csp_nonce', ''), true));
+        }
+    }
+
     /** The faster-first-view tools that are switched on, applied to the finished page. */
     public function speedup(string $html): string
     {

@@ -676,21 +676,23 @@ final class Speedup
      * bands above and below. The frame now takes the larger of the section's width and 16/9 of its height,
      * centred and cut at the edges; a video file gets object-fit:cover. Container units (cqw/cqh); a browser
      * without them keeps Gridbox's size. Only on a Gridbox page: its gridbox.js, or with Gridbox's compress_js the
-     * one file of templates/gridbox/js/min/ that replaces it.
+     * one file of templates/gridbox/js/min/ that replaces it; $editor: the page in the editor, which Gridbox 2
+     * makes without that script.
      */
-    public static function videoCover(string $html, string $nonce = ''): string
+    public static function videoCover(string $html, string $nonce = '', bool $editor = false): string
     {
         $pos = stripos($html, '</head>');
-        if ($pos === false || !preg_match('#templates/(?:site/)?gridbox/js/#i', $html) || str_contains($html, 'id="mertools-vcover"')) {
+        if ($pos === false || (!$editor && !preg_match('#templates/(?:site/)?gridbox/js/#i', $html)) || str_contains($html, 'id="mertools-vcover"')) {
             return $html;
         }
 
         return substr_replace($html, self::nonced('<style id="mertools-vcover">' . self::VIDEO_COVER_CSS . '</style>', $nonce), $pos, 0);
     }
 
+    /** "body div": stronger than Gridbox's "div .ba-video-background iframe" of tablets, which the editor loads after it */
     private const VIDEO_COVER_CSS = '@supports (width:1cqw){div.ba-video-background{container-type:size}'
-        . 'div.ba-video-background iframe{width:max(100cqw,177.78cqh);height:max(56.25cqw,100cqh);left:50%;top:50%;transform:translate(-50%,-50%)}'
-        . 'div.ba-video-background video{width:100%;height:100%;left:0;top:0;object-fit:cover}}';
+        . 'body div.ba-video-background iframe{width:max(100cqw,177.78cqh);height:max(56.25cqw,100cqh);left:50%;top:50%;transform:translate(-50%,-50%)}'
+        . 'body div.ba-video-background video{width:100%;height:100%;left:0;top:0;object-fit:cover}}';
 
     // ---------------------------------------------------------------- YouTube films
 

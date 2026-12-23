@@ -141,7 +141,8 @@ final class ImageSize
                 if ($type === 0xDA || $type === 0xD9 || $len < 2) {
                     break;
                 }
-                if ($type === 0xE1) {
+                // an empty segment (its length counts itself) is passed over: fread() of 0 bytes throws
+                if ($type === 0xE1 && $len > 2) {
                     // the first directory, with the orientation, is at its start (the rest is not read)
                     $data = (string) fread($fh, min($len - 2, 16384));
                     if (str_starts_with($data, "Exif\0\0")) {

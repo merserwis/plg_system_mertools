@@ -139,7 +139,8 @@
         var r = d.result;
         var still = r.orders + r.forms + r.files > 0 ? 0 : (idle || 0) + 1;
         if (!r.done && still < 10) {
-          say('info', T.WORKING + ' ' + num(d.stats.orders) + ' / ' + num(d.stats.forms));
+          var sealed = d.stats.orders + d.stats.forms;
+          say('info', T.WORKING + ' ' + num(sealed) + ' / ' + num(sealed + d.stats.ordersPlain + d.stats.formsPlain));
           return run(still);
         }
         return d;

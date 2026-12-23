@@ -195,6 +195,10 @@ file_put_contents($root . '/images/turn-mm.jpg', "\xFF\xD8" . $exif(6, true) . s
 $check('orientation: none', ImageSize::orientation($root . '/images/photo one.jpg'), 1);
 $check('orientation: Intel byte order', ImageSize::orientation($root . '/images/turn-6.jpg'), 6);
 $check('orientation: Motorola byte order', ImageSize::orientation($root . '/images/turn-mm.jpg'), 6);
+$jpeg = (string) file_get_contents($root . '/images/turn-6.jpg');
+file_put_contents($root . '/images/empty-app1.jpg', "\xFF\xD8\xFF\xE1\x00\x02" . substr($jpeg, 2));
+$check('orientation: read past an empty APP1 segment', ImageSize::orientation($root . '/images/empty-app1.jpg'), 6);
+unlink($root . '/images/empty-app1.jpg');
 $check('orientation: not a JPEG', ImageSize::orientation($root . '/images/sub/alpha.png'), 1);
 $sizes = new ImageSize($root, $site, '', $cache . '/sizes.json');
 $check('size: stored on its side = shown turned', [$sizes->get('/images/turn-6.jpg'), $sizes->get('/images/turn-3.jpg')], [[360, 480], [480, 360]]);

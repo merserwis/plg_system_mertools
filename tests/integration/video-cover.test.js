@@ -17,7 +17,7 @@ const params = sql(`SELECT params FROM #__extensions WHERE ${PLUGIN}`)[0][0];
 const q = (s) => "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
 const setCover = (v) => sql(`UPDATE #__extensions SET params = JSON_SET(params, '$.speed_video_cover', ${q(v)}) WHERE ${PLUGIN}`);
 
-run(async ({ login }) => {
+run(async ({ login, editor }) => {
   const admin = await login('light');
   if (process.argv.includes('--install')) await install(admin);
   const ctx = admin.context();
@@ -62,7 +62,32 @@ run(async ({ login }) => {
     check('on, 1920 px: the frame as wide as the window (as Gridbox had it)', covers(wide.sec, wide.frame) && Math.abs(wide.frame[2] - wide.sec[2]) <= 2
       && wide.sec[2] >= 1920 - 20,
       JSON.stringify(wide));
+    // the editor's preview of a phone held upright: the page in the editor gets the style too
+    const inEditor = async () => {
+      const page = await ctx.newPage();
+      await editor(page, sql("SELECT id FROM #__gridbox_pages WHERE style NOT IN ('', '{}') AND page_category <> 'trashed' ORDER BY id LIMIT 1")[0][0]);
+      await page.waitForFunction(() => window.app && app.editor && app.editor.app && app.editor.app.items, null, { timeout: 60000 });
+      await page.evaluate(() => $g('.responsive-context-menu > span[data-view="phone-portrait"]').trigger('mousedown'));
+      await page.waitForTimeout(1500);
+      const r = await page.evaluate(() => {
+        const d = document.querySelector('.editor-iframe').contentDocument;
+        const s = d.createElement('div');
+        s.className = 'ba-section';
+        s.style.cssText = 'position:relative;width:100%;height:725px';
+        s.innerHTML = '<div class="ba-video-background"><iframe src="about:blank" style="border:0"></iframe></div>';
+        d.body.prepend(s);
+        const box = (e) => { const x = e.getBoundingClientRect(); return [x.left, x.top, x.width, x.height].map(Math.round); };
+        return { view: app.editor.app.view, style: !!d.getElementById('mertools-vcover'), sec: box(s), frame: box(s.querySelector('iframe')) };
+      });
+      await page.close();
+      return r;
+    };
+    const ed = await inEditor();
+    check('on, the editor\'s phone: the frame covers the section, centred', ed.style && ed.view === 'phone-portrait' && covers(ed.sec, ed.frame) && centred(ed.sec, ed.frame), JSON.stringify(ed));
+    check('…just large enough', Math.abs(ed.frame[2] - Math.max(ed.sec[2], 725 * 16 / 9)) <= 2 && Math.abs(ed.frame[2] / ed.frame[3] - 16 / 9) < 0.02, JSON.stringify(ed));
     setCover('0');
+    const edOff = await inEditor();
+    check('off, the editor: no style', !edOff.style, JSON.stringify(edOff));
     const off = await measure(1270, 900);
     check('off, 1270 px, a section of 900 px: no style, Gridbox\'s bands as before', !off.style && !covers(off.sec, off.frame), JSON.stringify(off));
   } finally {

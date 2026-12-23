@@ -241,7 +241,7 @@ final class VaultStore
         $due  = $list('SELECT DISTINCT i.`order_id` ' . $this->plainInfo() . ' AND (o.`id` IS NULL OR ' . $ready . ') ORDER BY i.`order_id` LIMIT 2000');
         if ($this->has(self::ORDER_FILES)) {
             $due = array_merge($due, $list('SELECT DISTINCT m.`order_id` ' . $this->plainFiles() . ' INNER JOIN `#__gridbox_store_orders` AS o ON o.`id` = m.`order_id`'
-                . ' WHERE (v.`id` IS NULL OR CAST(a.`name` AS BINARY) <> CAST(v.`mask` AS BINARY)) AND ' . $ready . ' LIMIT 2000'));
+                . ' WHERE ' . self::PLAIN_FILE . ' AND ' . $ready . ' LIMIT 2000'));
         }
 
         return array_values(array_unique($due));
@@ -256,6 +256,9 @@ final class VaultStore
             . ' WHERE i.`type` NOT IN (' . self::PLAIN_TYPES . ")"
             . " AND ((v.`id` IS NULL AND i.`value` <> '') OR (v.`id` IS NOT NULL AND CAST(i.`value` AS BINARY) <> CAST(v.`mask` AS BINARY)))";
     }
+
+    /** with plainFiles(): a file of an order not sealed yet, or named anew since */
+    private const PLAIN_FILE = '(v.`id` IS NULL OR CAST(a.`name` AS BINARY) <> CAST(v.`mask` AS BINARY))';
 
     /** the files customers added to ordered products, with their entries */
     private function plainFiles(): string
@@ -762,17 +765,26 @@ final class VaultStore
 
     // ---------------------------------------------------------------- figures
 
-    /** @return array{orders: int, ordersPlain: int, forms: int, formsPlain: int, last: ?array, days: int, statuses: string[]} */
+    /** Each order and submission counted once: sealed in part, or changed since, it is a plain one. @return array{orders: int, ordersPlain: int, forms: int, formsPlain: int, last: ?array, days: int, statuses: string[]} */
     public function stats(): array
     {
         $count = fn (string $sql) => (int) $this->db->setQuery($sql)->loadResult();
-        $vault = 'SELECT COUNT(DISTINCT `parent`) FROM `' . self::TABLE . '` WHERE `source` = ';
+        $sent  = $this->has('#__baforms_submissions');
+        // a submission deleted since keeps its entry until the next round: it is not one of those sealed
+        $forms = $count('SELECT COUNT(*) FROM `' . self::TABLE . '` AS v' . ($sent ? ' INNER JOIN `#__baforms_submissions` AS s ON s.`id` = v.`parent`' : '')
+            . " WHERE v.`source` = 'form' AND v.`mask` <> ''");
+        $plain = $this->has(self::INFO) ? $this->db->setQuery('SELECT DISTINCT i.`order_id` ' . $this->plainInfo())->loadColumn() : [];
+        if ($this->has(self::ORDER_FILES)) {
+            $plain = array_unique([...$plain, ...$this->db->setQuery('SELECT DISTINCT m.`order_id` ' . $this->plainFiles()
+                . ' INNER JOIN `#__gridbox_store_orders` AS o ON o.`id` = m.`order_id` WHERE ' . self::PLAIN_FILE)->loadColumn()]);
+        }
+        $vault = $this->db->setQuery('SELECT DISTINCT `parent` FROM `' . self::TABLE . "` WHERE `source` = 'info'")->loadColumn();
 
         return [
-            'orders'      => $count($vault . "'info'"),
-            'ordersPlain' => $this->has(self::INFO) ? $count('SELECT COUNT(DISTINCT i.`order_id`) ' . $this->plainInfo()) : 0,
-            'forms'       => $count($vault . "'form'"),
-            'formsPlain'  => $this->has('#__baforms_submissions') ? max(0, $count('SELECT COUNT(*) FROM `#__baforms_submissions`') - $count($vault . "'form' AND `mask` <> ''")) : 0,
+            'orders'      => \count(array_diff($vault, $plain)),
+            'ordersPlain' => \count($plain),
+            'forms'       => $forms,
+            'formsPlain'  => $sent ? $count('SELECT COUNT(*) FROM `#__baforms_submissions`') - $forms : 0,
             'last'        => $this->meta('last'),
             'days'        => $this->days,
             'statuses'    => array_values($this->finalStatuses()),

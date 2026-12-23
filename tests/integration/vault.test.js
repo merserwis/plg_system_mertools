@@ -171,8 +171,18 @@ run(async ({ login }) => {
     const stored = JSON.stringify(sql("SELECT sealed FROM #__mertools_vault WHERE source = 'meta'"));
     check('neither the password nor the key in the database', !stored.includes(PASS) && !stored.includes(Buffer.from(recovery.replace(/[^0-9a-f]/g, ''), 'hex').toString('base64')));
 
+    // the first round answered as one cut half-way: the progress counts orders and submissions together
+    await page.route(/mertools_action=vault_run/, (route) => route.fulfill({ json: { success: true, state: 'on',
+      result: { orders: 1, forms: 1, files: 0, errors: 0, done: false }, stats: { orders: 52, ordersPlain: 95, forms: 91, formsPlain: 9 } } }), { times: 1 });
+    await page.evaluate(() => {
+      const note = document.querySelector('.mt-vault [role="status"]');
+      window.mtNotes = [];
+      new MutationObserver(() => window.mtNotes.push(note.textContent)).observe(note, { childList: true });
+    });
     await page.click('.mt-vault .btn-primary');
     await page.waitForFunction(() => document.querySelector('.mt-vault [role="status"] .alert-success, .mt-vault [role="status"] .alert-warning'), null, { timeout: 120000 });
+    const notes = await page.evaluate(() => window.mtNotes);
+    check('the progress: encrypted of all, orders and submissions together', notes.some((n) => n.endsWith(' 143 / 247')), JSON.stringify(notes));
     if (process.env.MT_SHOT) await page.screenshot({ path: process.env.MT_SHOT + '-panel.png' });
     const masked = { 'First name': 'Ż*****', 'Last name': 'K*****', Email: '*****', Phone: '*****', Address: '*****', Country: people[5][3], Zgoda: 'tak', Delivery: '*****', 'Email 2': '*****' };
     check('a finished order masked, its country and consent as they were', JSON.stringify(values(orders.done)) === JSON.stringify(masked), JSON.stringify(values(orders.done)));
@@ -196,11 +206,13 @@ run(async ({ login }) => {
 
     // the attachments not writable: an error told, the customer's data sealed all the same
     const folder = `/var/www/html/${ATT}`;
+    const whole = (await ask('vault_status')).stats;
     sql(`UPDATE ${INFO} SET value = 'nowa@example.invalid' WHERE order_id = ${orders.done} AND title = 'Email 2'`);
     sql("UPDATE #__gridbox_store_product_attachments SET name = 'Projekt Kowalska.pdf' WHERE filename = 'zzvault-1.pdf'");
     root(`cp -p ${folder}/zzvault-1.pdf /tmp/zzvault.sealed; printf 'tajny projekt' > ${folder}/zzvault-1.pdf; chown root ${folder}; chmod 755 ${folder}`);
     const stuck = await ask('vault_run');
     check('a file that cannot be sealed is an error, the data of its order sealed all the same', stuck.result.errors > 0 && values(orders.done)['Email 2'] === '*****', JSON.stringify(stuck.result));
+    check('…and that order counts as waiting', stuck.stats.orders === whole.orders - 1 && stuck.stats.ordersPlain === whole.ordersPlain + 1, JSON.stringify([whole, stuck.stats]));
     root(`cat /tmp/zzvault.sealed > ${folder}/zzvault-1.pdf; rm /tmp/zzvault.sealed; chown www-data ${folder}`);
     check('…sealed when it can be', (await ask('vault_run')).result.errors === 0 && fileNames()[0] === '*****.pdf');
 
@@ -256,8 +268,11 @@ run(async ({ login }) => {
     check('the export of all orders', all.success && all.count === Number(sql('SELECT COUNT(*) FROM #__gridbox_store_orders WHERE published = 1')[0][0]), JSON.stringify(all).slice(0, 200));
 
     // an order edited by Gridbox: its rows deleted and added again
+    const sealedAll = (await ask('vault_status')).stats;
     sql(`DELETE FROM ${INFO} WHERE order_id = ${orders.done}`);
     fields(orders.done, people.map(([c, t, type, v]) => [c, t, type, t === 'Phone' ? '700 800 900' : t === 'Delivery' ? '' : t === 'First name' ? 'Ż*****x' : t === 'Country' ? v : masked[t]]));
+    const edited = (await ask('vault_status')).stats;
+    check('an order changed since it was sealed counts once, as waiting', edited.orders === sealedAll.orders - 1 && edited.ordersPlain === sealedAll.ordersPlain + 1, JSON.stringify([sealedAll, edited]));
     await ask('vault_run');
     const again = await ask('vault_show', { type: 'orders', ids: orders.done, password: PASS });
     const now = Object.fromEntries(again.items[0].fields);
@@ -345,9 +360,14 @@ run(async ({ login }) => {
       check('…and the name of its file', att[1] === '*****.txt', JSON.stringify(att));
       // cut half-way: sealed but not masked yet, then masked but not noted
       const plain = Buffer.from(row[1].replace('J***** N*****', 'Jan Nowak').replace('"*****"', '"+48 600 700 800"')).toString('hex');
+      const waiting = (await ask('vault_status')).stats.formsPlain;
       const half = async (set) => {
+        // the entry of a submission deleted since, not forgotten yet: it must not stand for the one that waits
+        sql("INSERT INTO #__mertools_vault (source, ref, parent, mask, sealed) VALUES ('form', '4000000000', 4000000000, '1', '')");
         if (set) sql(`UPDATE #__baforms_submissions SET message = CONVERT(UNHEX('${set}') USING utf8mb4) WHERE id = ${row[0]}`);
         sql(`UPDATE #__mertools_vault SET mask = '' WHERE source = 'form' AND ref = '${row[0]}'`);
+        const cut = (await ask('vault_status')).stats;
+        check('a submission cut half-way counts once, as waiting', cut.formsPlain === waiting + 1 && cut.forms + cut.formsPlain === Number(sql('SELECT COUNT(*) FROM #__baforms_submissions')[0][0]), JSON.stringify(cut));
         await ask('vault_run');
         return sql(`SELECT s.message, v.mask FROM #__baforms_submissions AS s INNER JOIN #__mertools_vault AS v ON v.source = 'form' AND v.parent = s.id WHERE s.id = ${row[0]}`)[0];
       };

@@ -2,6 +2,20 @@
 
 All changes of **MerTools for Gridbox**, newest first. Versions 0.0.x were beta versions; 1.0.0 is the first stable release. Each version is also published as a [GitHub release](https://github.com/merserwis/plg_system_mertools/releases) with its installation package.
 
+## 2.1.1 — 2026-12-23
+
+### 🎬 Background videos fill their section in Gridbox's editor too
+
+*Background video fills its section* worked on the site only: in the editor, most visibly in its phone and tablet views, a tall section still showed bands above and below the video. The page in the editor now gets the same style, with Gridbox 3 and Gridbox 2.
+
+### 🖼️ One unusual photo no longer switches off a page's speed-ups
+
+A JPEG with an empty metadata block (some programs save one) stopped MerTools in the middle of its work on a page: the rest of *First view* was left out there, among them the reserved space of pictures, the late start of a background video and the video filling its section. Such a block is now passed over. After the update, empty the page cache of MerTools if you use it.
+
+### 🔢 The progress of encrypting customers' data
+
+While *Encrypt now* works, it shows how many orders and submissions are encrypted of all of them; it showed the encrypted orders and the encrypted submissions as if one were the total of the other. An order or submission encrypted only in part (an attached file that could not be encrypted, a field changed since) now counts once, as not encrypted yet, and a submission deleted in Forms no longer counts. The encryption itself is unchanged. Orders that are not due yet are part of the total, so the figure may end below it.
+
 ## 2.1.0 — 2026-12-22
 
 ### 🔐 Customers' data encrypted in orders and forms <!-- addition -->

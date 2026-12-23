@@ -3,6 +3,23 @@
     <changelog>
         <element>pkg_mertools</element>
         <type>package</type>
+        <version>2.1.1</version>
+        <fix>
+            <item>Background videos fill their section in Gridbox's editor too</item>
+            <item>One unusual photo no longer switches off a page's speed-ups</item>
+            <item>The progress of encrypting customers' data</item>
+        </fix>
+        <addition>
+            <item>2.1.0: Customers' data encrypted in orders and forms</item>
+        </addition>
+        <note>
+            <item><![CDATA[<a href="https://github.com/merserwis/plg_system_mertools/releases/tag/v2.1.1" target="_blank" rel="noopener noreferrer">The full list of changes of 2.1.1 (GitHub)</a>]]></item>
+            <item><![CDATA[<a href="https://github.com/merserwis/plg_system_mertools/releases" target="_blank" rel="noopener noreferrer">All versions and their changes (GitHub releases)</a>]]></item>
+        </note>
+    </changelog>
+    <changelog>
+        <element>pkg_mertools</element>
+        <type>package</type>
         <version>2.1.0</version>
         <addition>
             <item>Customers' data encrypted in orders and forms</item>
